@@ -11,24 +11,22 @@ from telegram.ext import Application, ContextTypes, MessageHandler, filters
 
 from report_builder.core.config import get_settings
 
-# TODO: винести в Settings (core/config.py), коли API не буде завжди localhost
-# (напр. окремий контейнер у docker-compose з іншим hostname).
-_API_BASE_URL = "http://localhost:8000"
-
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Пересилає завантажений файл у POST /cases/{case_label}/documents."""
+    api_base_url = get_settings().api_base_url  # noqa: F841 - використається після підключення httpx-виклику
     raise NotImplementedError(
-        "Завантаження файлу з Telegram у FastAPI /cases/{case_label}/documents "
+        f"Завантаження файлу з Telegram у {api_base_url}/cases/{{case_label}}/documents "
         "ще не реалізоване (потрібен вибір/створення справи в чаті)."
     )
 
 
 async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Пересилає текстовий запит у POST /cases/{case_id}/query."""
+    api_base_url = get_settings().api_base_url  # noqa: F841
     raise NotImplementedError(
-        "Пересилання текстового запиту в FastAPI /cases/{case_id}/query ще не "
-        "реалізоване (потрібне зіставлення Telegram-чату з case_id)."
+        f"Пересилання текстового запиту в {api_base_url}/cases/{{case_id}}/query ще "
+        "не реалізоване (потрібне зіставлення Telegram-чату з case_id)."
     )
 
 

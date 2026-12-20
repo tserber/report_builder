@@ -4,6 +4,7 @@
 # Веб / агент
 fastapi
 uvicorn[standard]
+streamlit
 pydantic>=2
 pydantic-settings
 python-telegram-bot

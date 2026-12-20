@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     # Приймання / файли
     storage_root: Path = Path("./data/cases")
 
+    # FastAPI — єдина точка входу, яку викликають bot.py і ui/streamlit_app.py
+    api_base_url: str = "http://localhost:8000"
+
     # Postgres (джерело правди)
     postgres_dsn: str = "postgresql+psycopg://report_builder:report_builder@localhost:5432/report_builder"
 
