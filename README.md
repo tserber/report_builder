@@ -5,7 +5,8 @@
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 Поточний стан — **кістяк модулів без реалізації зовнішніх інтеграцій**: код
-не запускався. Карта пакета і стан кожного модуля — [`report_builder/CONTEXT.md`](report_builder/CONTEXT.md).
+не запускався. Загальний статус і хронологія роботи — [`CONTEXT.md`](CONTEXT.md).
+Карта пакета і стан кожного модуля — [`report_builder/CONTEXT.md`](report_builder/CONTEXT.md).
 Кожна підпапка `report_builder/*/` має власний `CONTEXT.md` — читати його перед
 зміною коду в цій папці, і оновлювати в тому ж коміті, якщо щось змінилось.
 
