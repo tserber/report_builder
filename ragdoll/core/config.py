@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     langfuse_secret_key: str = Field(default="", repr=False)
     sentry_dsn: str = ""
 
+    # Telegram-бот
+    telegram_bot_token: str = Field(default="", repr=False)
+
     # Порогові значення (Правило 2, Правило 6)
     classification_confidence_threshold: float = 0.7
     min_analogs_required: int = 3

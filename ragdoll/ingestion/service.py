@@ -65,12 +65,14 @@ class IngestionService:
     def _enqueue_processing(self, document: IngestedDocument) -> None:
         """Ставить завдання обробки в чергу (Celery/RabbitMQ).
 
-        TODO: підключити реальний Celery-таск (ragdoll.ingestion.tasks) —
-        зараз точка розширення, щоб API-шар уже міг викликати ingest_file.
+        `process_document_task` сама ще не реалізована (NotImplementedError
+        всередині) — виклик `.delay(...)` тут навмисно не додається, доки
+        таска не готова виконувати реальну роботу.
         """
         raise NotImplementedError(
-            "Підключення до черги (Celery + RabbitMQ) ще не реалізоване. "
-            "Див. docker-compose.yml для сервісів і ragdoll/ingestion/tasks.py (TODO)."
+            "Виклик ragdoll.ingestion.tasks.process_document_task.delay(...) "
+            f"для document_id={document.document_id} ще не підключений: сама "
+            "таска поки теж NotImplementedError."
         )
 
 

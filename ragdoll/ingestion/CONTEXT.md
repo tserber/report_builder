@@ -8,6 +8,8 @@
 - `service.py` — `IngestionService.ingest_file(path, case_label)`. Повертає
   `IngestedDocument` (ragdoll.core.schemas). Кидає `DuplicateDocumentError`
   при повторному sha256.
+- `tasks.py` — `celery_app` і `process_document_task` (контракт Celery-таски
+  для сервісу `worker` у docker-compose.yml). Сама таска — `NotImplementedError`.
 
 ## Залежності
 Залежить від `core`, `storage`. Від нього залежить `api` (і далі `bot`).
@@ -15,8 +17,9 @@
 реалізовано).
 
 ## Нереалізовано / TODO
-- `_enqueue_processing` навмисно кидає `NotImplementedError` — Celery/RabbitMQ
-  таск (`tasks.py`) ще не написаний; дивись `docker-compose.yml` для сервісів.
+- `_enqueue_processing` навмисно кидає `NotImplementedError` — сама Celery-
+  таска (`tasks.py:process_document_task`) теж ще не виконує реальну роботу;
+  дивись `docker-compose.yml` для сервісу `worker`.
 - Немає обробки директорій/архівів (zip) — зараз лише один файл за раз.
 - Немає ліміту розміру файлу і перевірки MIME проти дозволеного списку.
 

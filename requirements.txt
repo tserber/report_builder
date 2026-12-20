@@ -1,0 +1,37 @@
+# Залежності кістяка. Версії НЕ зафіксовані навмисно (каркас ще не запускався),
+# зафіксувати діапазони при першому реальному запуску/CI.
+
+# Веб / агент
+fastapi
+uvicorn[standard]
+pydantic>=2
+pydantic-settings
+python-telegram-bot
+langgraph
+llama-index
+
+# Сховище
+sqlalchemy>=2
+psycopg[binary]
+qdrant-client
+
+# Черга
+celery
+pika
+
+# Парсинг / знеособлення
+docling
+presidio-analyzer
+presidio-anonymizer
+spacy
+
+# Розрахунки / документи
+openpyxl
+docxtpl
+
+# Спостереження
+langfuse
+sentry-sdk
+
+# HTTP-клієнт (бот -> API)
+httpx
