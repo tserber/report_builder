@@ -7,7 +7,7 @@
 | Пакет | Шар | Стан |
 |---|---|---|
 | `core` | наскрізно | контракти/конфіг готові, tracing — no-op |
-| `storage` | 3. Сховище | ORM + репозиторії готові, пошук у Qdrant — TODO |
+| `storage` | 3. Сховище | ORM + репозиторії готові (у т.ч. архів), пошук у Qdrant — TODO |
 | `ingestion` | 1. Приймання | hash+реєстр готові, черга (Celery) — TODO |
 | `parsing` | 2. Обробка | контракти готові, мапінг Docling — TODO |
 | `classification` | 2. Обробка | контракт готовий, виклик Ollama — TODO |
@@ -15,6 +15,7 @@
 | `anonymization` | 2. Обробка | regex-шар готовий, Presidio/Qwen — TODO |
 | `extraction` | 2. Обробка (межа хмари) | LlamaIndex structured output реальний, LLM-клієнт/source-tracking — TODO |
 | `scraping` | 4. Пошук і агент (джерело аналогів) | контракти й пайплайн готові, жодного сайту не підключено |
+| `archive` | — (шаблони/база справ, НЕ джерело аналогів) | ORM-таблиці і репозиторій готові, курація зі старих звітів — TODO |
 | `search` | 4. Пошук і агент | фільтр+RRF+dense(LlamaIndex) готові, sparse/reranker — TODO |
 | `agent` | 4. Пошук і агент | справжній LangGraph (StateGraph+interrupt+checkpointer), не запускався |
 | `calculation` | 5. Інтерфейс/результат | плейсхолдер, чекає Excel-шаблони |

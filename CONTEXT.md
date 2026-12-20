@@ -121,6 +121,7 @@ report_builder/
     ├── anonymization/           <- 3-шарове знеособлення + плейсхолдери
     ├── extraction/              <- витягування полів (межа хмари)
     ├── scraping/                 <- скрапінг ринкових аналогів (жоден сайт не підключено)
+    ├── archive/                   <- шаблони розділів, стиль, база справ зі старих звітів
     ├── search/                  <- гібридний пошук аналогів + розбір запиту
     ├── agent/                   <- справжній LangGraph (StateGraph+interrupt+checkpointer) + хуки
     ├── calculation/             <- запис в Excel (плейсхолдер, чекає шаблони)
@@ -145,6 +146,7 @@ report_builder/
 | `anonymization` | regex-шар (широкуватий), оркестрація трьох шарів | Presidio/NER і Qwen-контролер — `NotImplementedError` |
 | `extraction` | контракт виклику, мапінг у `ValuationRecord` | виклик хмарної моделі — `NotImplementedError` |
 | `scraping` | контракти (`RawListing`), пайплайн, fail-closed реєстр ToS | жодного сайту не підключено; запис у Qdrant — `NotImplementedError` |
+| `archive` | ORM-таблиці (typical_sections/style_examples/archived_cases) + репозиторій | курація зі старих звітів і векторний пошук по архіву — `NotImplementedError` |
 | `search` | фільтр по `eq`, RRF-злиття, dense-пошук через LlamaIndex/Ollama (реалізовано) | sparse(BM25)-пошук і reranker — `NotImplementedError` |
 | `agent` | справжній LangGraph (`StateGraph`, `interrupt()`, checkpointer), паузи на людину, хуки, `goto_step` | `_select_template` — `NotImplementedError`; `MemorySaver` — лише в пам'яті процесу; жодного разу не запускався |
 | `calculation` | інтерфейс `fill_template` | усе тіло — чекає реальних Excel-шаблонів компанії |

@@ -6,11 +6,14 @@
 - `models.py` — SQLAlchemy ORM (Postgres): `DocumentRecord`, `CaseRecord`,
   `PlaceholderRecord` (ніколи не читається кодом, що ходить у хмару),
   `ValuationFieldRecord` (по одному рядку на поле, з джерелом file+page),
-  `AuditLogRecord`.
+  `AuditLogRecord`, і таблиці архіву старих звітів (план, "Роль архіву
+  старих звітів"): `TypicalSectionRecord`, `StyleExampleRecord`,
+  `ArchivedCaseRecord` — усі три споживаються модулем `report_builder.archive`.
 - `repository.py` — публічний API поверх `models.py`: `DocumentRepository`,
-  `CaseRepository`, `PlaceholderRepository`. Приймає/повертає типи з
-  `report_builder.core.schemas`, ніколи не "просвічує" SQLAlchemy-класи назовні.
-  `create_schema()` — тимчасовий спосіб створити таблиці (Alembic — TODO).
+  `CaseRepository`, `PlaceholderRepository`, `ArchiveRepository`. Приймає/
+  повертає типи з `report_builder.core.schemas`, ніколи не "просвічує"
+  SQLAlchemy-класи назовні. `create_schema()` — тимчасовий спосіб створити
+  таблиці (Alembic — TODO).
 - `vector_store.py` — клієнт Qdrant: `ensure_collection()`,
   `upsert_chunk(...)`. Колекція має dense + sparse(BM25) вектори і
   індексований payload (ключові поля ValuationRecord) для фільтра перед
@@ -19,7 +22,7 @@
 ## Залежності
 Залежить від `report_builder.core` (schemas, config). Від нього залежать:
 `ingestion`, `classification`, `grouping`, `anonymization`, `extraction`,
-`search`.
+`search`, `archive`.
 
 ## Нереалізовано / TODO
 - Немає Alembic-міграцій — `create_schema()` лише `create_all`, не підходить

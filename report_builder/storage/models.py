@@ -109,3 +109,55 @@ class AuditLogRecord(Base):
     action: Mapped[str] = mapped_column(String(64))
     details: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Архів старих звітів (план, розділ "Роль архіву старих звітів").
+# Старі звіти НЕ є джерелом аналогів — ці таблиці лише для шаблонів розділів,
+# прикладів стилю й бази справ для повторних об'єктів. Повної міграції старих
+# форматів немає: з архіву беруться тільки звіти, з яких роблять шаблони й
+# розділи; решта отримує лише запис у ArchivedCaseRecord.
+# ---------------------------------------------------------------------------
+
+
+class TypicalSectionRecord(Base):
+    """Бібліотека типових розділів зі старих звітів: опис району, методологія,
+    юридичні розділи, припущення й обмеження."""
+
+    __tablename__ = "typical_sections"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    section_type: Mapped[str] = mapped_column(String(64), index=True)
+    object_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_report_reference: Mapped[str] = mapped_column(String(512))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class StyleExampleRecord(Base):
+    """Кілька найкращих звітів як приклади структури й мови компанії."""
+
+    __tablename__ = "style_examples"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    source_report_reference: Mapped[str] = mapped_column(String(512))
+    text: Mapped[str] = mapped_column(Text)
+    rating_note: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class ArchivedCaseRecord(Base):
+    """База справ зі старого архіву: структурований запис для повторних
+    об'єктів (коли клієнт приходить з тим самим майном). НЕ джерело
+    аналогів — лише довідка про минулу роботу з цим об'єктом."""
+
+    __tablename__ = "archived_cases"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    object_description: Mapped[str] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(String(512), nullable=True, index=True)
+    object_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    valuation_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    value_amount: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    document_references: Mapped[dict] = mapped_column(JSON, default=dict)
+    source_report_reference: Mapped[str] = mapped_column(String(512))

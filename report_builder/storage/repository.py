@@ -158,6 +158,80 @@ class PlaceholderRepository:
             )
 
 
+class ArchiveRepository:
+    """CRUD над бібліотекою типових розділів, прикладами стилю і базою справ
+    старого архіву (план, розділ "Роль архіву старих звітів"). Використовується
+    модулем `report_builder.archive`, не `report_builder.search` — векторний
+    пошук по архіву "лише зверху" (знайти схожий опис/розділ), не повний RAG.
+    """
+
+    def save_typical_section(
+        self, section_type: str, text: str, source_report_reference: str, object_type: str | None = None
+    ) -> None:
+        with session_scope() as session:
+            session.add(
+                models.TypicalSectionRecord(
+                    section_type=section_type,
+                    object_type=object_type,
+                    source_report_reference=source_report_reference,
+                    text=text,
+                )
+            )
+
+    def list_typical_sections(self, section_type: str) -> list[str]:
+        with session_scope() as session:
+            rows = (
+                session.query(models.TypicalSectionRecord)
+                .filter(models.TypicalSectionRecord.section_type == section_type)
+                .all()
+            )
+            return [row.text for row in rows]
+
+    def save_style_example(self, text: str, source_report_reference: str, rating_note: str | None = None) -> None:
+        with session_scope() as session:
+            session.add(
+                models.StyleExampleRecord(
+                    text=text,
+                    source_report_reference=source_report_reference,
+                    rating_note=rating_note,
+                )
+            )
+
+    def list_style_examples(self, limit: int = 5) -> list[str]:
+        with session_scope() as session:
+            rows = session.query(models.StyleExampleRecord).limit(limit).all()
+            return [row.text for row in rows]
+
+    def save_archived_case(
+        self,
+        object_description: str,
+        source_report_reference: str,
+        address: str | None = None,
+        object_type: str | None = None,
+    ) -> None:
+        with session_scope() as session:
+            session.add(
+                models.ArchivedCaseRecord(
+                    object_description=object_description,
+                    address=address,
+                    object_type=object_type,
+                    source_report_reference=source_report_reference,
+                )
+            )
+
+    def find_archived_cases_by_address(self, address: str) -> list[str]:
+        """Пошук повторних об'єктів за точним збігом адреси (найпростіший
+        варіант). Векторний пошук по описах — TODO, точка розширення поруч із
+        `search.hybrid_search`."""
+        with session_scope() as session:
+            rows = (
+                session.query(models.ArchivedCaseRecord)
+                .filter(models.ArchivedCaseRecord.address == address)
+                .all()
+            )
+            return [row.object_description for row in rows]
+
+
 def _to_ingested_document(row: models.DocumentRecord) -> IngestedDocument:
     from report_builder.core.schemas import IngestionStatus
 
