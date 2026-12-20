@@ -223,6 +223,25 @@ class ReportResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# 3.13 scraping -> search/storage (Етап 4, "Ринкові оголошення зі скрапінгу")
+# ---------------------------------------------------------------------------
+
+class RawListing(BaseModel):
+    """Сире оголошення одразу зі скрапера, до нормалізації в ValuationRecord.
+
+    Поля навмисно вільні (`raw_fields: dict`), бо кожен сайт має свою
+    розмітку — нормалізація (site-specific parsing) відповідальність
+    `scraping.normalizer`, не контракту.
+    """
+
+    source_site: str
+    url: str
+    scraped_at: datetime = Field(default_factory=datetime.utcnow)
+    listing_date: Optional[date] = None
+    raw_fields: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
 # Еталони / метрики (Етап 0)
 # ---------------------------------------------------------------------------
 

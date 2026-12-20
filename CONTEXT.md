@@ -120,8 +120,9 @@ report_builder/
     ├── grouping/                <- групування у справи (кадастр-regex готовий)
     ├── anonymization/           <- 3-шарове знеособлення + плейсхолдери
     ├── extraction/              <- витягування полів (межа хмари)
+    ├── scraping/                 <- скрапінг ринкових аналогів (жоден сайт не підключено)
     ├── search/                  <- гібридний пошук аналогів + розбір запиту
-    ├── agent/                   <- кінцевий автомат (LangGraph-подібний) + хуки
+    ├── agent/                   <- справжній LangGraph (StateGraph+interrupt+checkpointer) + хуки
     ├── calculation/             <- запис в Excel (плейсхолдер, чекає шаблони)
     ├── reporting/                <- збирання Word (плейсхолдер, чекає шаблони)
     ├── api/                      <- FastAPI, єдина точка входу
@@ -143,8 +144,9 @@ report_builder/
 | `grouping` | кадастровий номер (regex) | розпізнавання адрес — заглушка (завжди None) |
 | `anonymization` | regex-шар (широкуватий), оркестрація трьох шарів | Presidio/NER і Qwen-контролер — `NotImplementedError` |
 | `extraction` | контракт виклику, мапінг у `ValuationRecord` | виклик хмарної моделі — `NotImplementedError` |
-| `search` | фільтр по `eq`, RRF-злиття (реалізовано) | dense/sparse пошук і reranker — `NotImplementedError` |
-| `agent` | кінцевий автомат, паузи на людину, хуки, `goto_step` | `_select_template` — `NotImplementedError`; стан лише в пам'яті процесу |
+| `scraping` | контракти (`RawListing`), пайплайн, fail-closed реєстр ToS | жодного сайту не підключено; запис у Qdrant — `NotImplementedError` |
+| `search` | фільтр по `eq`, RRF-злиття, dense-пошук через LlamaIndex/Ollama (реалізовано) | sparse(BM25)-пошук і reranker — `NotImplementedError` |
+| `agent` | справжній LangGraph (`StateGraph`, `interrupt()`, checkpointer), паузи на людину, хуки, `goto_step` | `_select_template` — `NotImplementedError`; `MemorySaver` — лише в пам'яті процесу; жодного разу не запускався |
 | `calculation` | інтерфейс `fill_template` | усе тіло — чекає реальних Excel-шаблонів компанії |
 | `reporting` | `PlaceholderRestorer` (реалізовано) | генерація тексту й `_render_docx` — чекають Word-шаблонів |
 | `api` | маршрути оголошені, обробник помилок виправлено | тіла `upload_document`/`start_query`/`confirm_analogs`/`rerun_step` — `NotImplementedError` |

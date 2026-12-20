@@ -13,9 +13,10 @@
 | `classification` | 2. Обробка | контракт готовий, виклик Ollama — TODO |
 | `grouping` | 2. Обробка | кадастр-regex готовий, адреси — TODO |
 | `anonymization` | 2. Обробка | regex-шар готовий, Presidio/Qwen — TODO |
-| `extraction` | 2. Обробка (межа хмари) | контракт готовий, виклик моделі — TODO |
-| `search` | 4. Пошук і агент | фільтр+RRF готові, dense/sparse/reranker — TODO |
-| `agent` | 4. Пошук і агент | кінцевий автомат готовий, LangGraph — TODO |
+| `extraction` | 2. Обробка (межа хмари) | LlamaIndex structured output реальний, LLM-клієнт/source-tracking — TODO |
+| `scraping` | 4. Пошук і агент (джерело аналогів) | контракти й пайплайн готові, жодного сайту не підключено |
+| `search` | 4. Пошук і агент | фільтр+RRF+dense(LlamaIndex) готові, sparse/reranker — TODO |
+| `agent` | 4. Пошук і агент | справжній LangGraph (StateGraph+interrupt+checkpointer), не запускався |
 | `calculation` | 5. Інтерфейс/результат | плейсхолдер, чекає Excel-шаблони |
 | `reporting` | 5. Інтерфейс/результат | плейсхолдер, чекає Word-шаблони |
 | `api` | 5. Інтерфейс/результат | роути оголошені, тіла — TODO |
