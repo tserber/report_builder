@@ -5,15 +5,20 @@
 нічого не знає про Qdrant/BM25/reranker.
 
 - `hybrid_search.py`:
+  - `OllamaQueryEmbedder` — **реальне використання LlamaIndex**:
+    `llama_index.embeddings.ollama.OllamaEmbedding` (nomic-embed-text,
+    локально). Клієнт створюється лінькі, щоб сам імпорт модуля не вимагав
+    запущеного Ollama.
   - `FieldFilterBuilder` — `AnalogSearchQuery.filters` -> Qdrant `Filter`.
     Підтримує лише `operator="eq"`, `gte/lte/range` кидають `NotImplementedError`.
   - `ReciprocalRankFuser` — RRF злиття dense+sparse ранжувань, **реалізовано**.
   - `Reranker` — bge-reranker/Cohere, `NotImplementedError`.
-  - `HybridAnalogSearch` — оркестратор; `_dense_search`, `_sparse_search`,
-    `_load_results` — усі `NotImplementedError` (залежать від підключення
-    моделі ембедінгів і реального клієнта Qdrant із заповненими колекціями).
-    Кидає `InsufficientAnalogsError`, якщо фінальних аналогів менше
-    `settings.min_analogs_required`.
+  - `HybridAnalogSearch` — оркестратор. `_dense_search` **реалізовано**
+    (ембедінг через `OllamaQueryEmbedder` + `qdrant_client.query_points` по
+    named vector "dense" — НЕ перевірено запуском, звірити `query_points`/
+    `using=` з версією qdrant-client). `_sparse_search`, `_load_results` —
+    усі ще `NotImplementedError`. Кидає `InsufficientAnalogsError`, якщо
+    фінальних аналогів менше `settings.min_analogs_required`.
 - `query_parser.py` — `QueryToFilterParser.parse(case_id, free_text) ->
   AnalogSearchQuery`. Той самий підхід, що й у `classification` (структурований
   вивід малою моделлю), але для запиту оцінювача. `NotImplementedError`.
@@ -23,9 +28,10 @@
 з `agent`.
 
 ## Нереалізовано / TODO
-- `_dense_search`/`_sparse_search`/`_load_results` — реальні виклики Qdrant
-  Query API (найкритичніший TODO шару 4, Етап 4 "Фільтрований гібридний
-  пошук" позначено як критичний вплив у плані).
+- `_sparse_search`/`_load_results` — реальні виклики Qdrant Query API
+  (найкритичніший залишок TODO шару 4, Етап 4 "Фільтрований гібридний
+  пошук" позначено як критичний вплив у плані). `_dense_search` вже написано,
+  але не перевірено запуском.
 - `Reranker` — немає інтеграції з bge-reranker чи Cohere Rerank.
 - `FieldFilterBuilder` не підтримує діапазони (площа 50-70 м²) — лише `eq`.
 - `QueryToFilterParser` — розбір запиту на поля ще не реалізований.

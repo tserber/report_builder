@@ -9,8 +9,12 @@
   навмисно `NotImplementedError` — мапінг `DoclingDocument -> ParsedBlock`
   залежить від конкретної версії пакета docling і ще не зафіксований.
 - `chunking.py` — `StructuralChunker.chunk(parsed, file_name) -> list[Chunk]`.
-  Шматок = абзац або таблиця (цілою, не розрізається). `DocumentSummaryProvider`
-  — опис файлу для contextual retrieval, один раз на файл; поки заглушка.
+  Шматок = абзац або таблиця (цілою, не розрізається). Занадто довгий абзац
+  (> `max_paragraph_chars`, за замовчуванням 1500) далі розбивається через
+  `LlamaIndexParagraphSplitter` (**реальне використання LlamaIndex**:
+  `llama_index.core.node_parser.SentenceSplitter` — чиста операція над
+  текстом, без мережі/моделей). `DocumentSummaryProvider` — опис файлу для
+  contextual retrieval, один раз на файл; поки заглушка.
 
 ## Залежності
 Залежить тільки від `core`. Використовується `classification`, `grouping`,

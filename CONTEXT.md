@@ -73,7 +73,7 @@ RAG на ~260 рядків коду (FastAPI + Telegram-бот + Ollama + Qdrant
 | Веб-фреймворк / API | FastAPI, Uvicorn | `report_builder/api/app.py` |
 | Контракти даних | Pydantic v2, pydantic-settings | `report_builder/core/schemas.py`, `config.py` |
 | Агент | LangGraph (концептуально; зараз власний кінцевий автомат із сумісним інтерфейсом) | `report_builder/agent/graph.py` |
-| Документи/пошук | LlamaIndex (заплановано для нарізки/structured output/індексу) | `report_builder/parsing`, `report_builder/extraction` (точки інтеграції) |
+| Документи/пошук | LlamaIndex — реально використовується (не лише в залежностях) | `parsing.chunking` (SentenceSplitter), `extraction` (LLMTextCompletionProgram), `search.hybrid_search` (OllamaEmbedding) |
 | Парсинг/OCR | Docling | `report_builder/parsing/docling_parser.py` |
 | Локальні моделі | Ollama (класифікація, контролер знеособлення) | `report_builder/classification`, `report_builder/anonymization` |
 | Хмарні моделі | Groq / Anthropic / OpenAI (конфігурується) | `report_builder/extraction/field_extractor.py`, `report_builder/reporting/word_builder.py` |

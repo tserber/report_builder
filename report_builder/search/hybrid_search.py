@@ -6,10 +6,37 @@ BM25/reranker напряму (контракт: AnalogSearchQuery -> AnalogSearc
 """
 from __future__ import annotations
 
+from typing import Any
+
 from report_builder.core.config import get_settings
 from report_builder.core.exceptions import InsufficientAnalogsError
 from report_builder.core.schemas import AnalogSearchQuery, AnalogSearchResult
 from report_builder.storage.vector_store import get_client
+
+
+class OllamaQueryEmbedder:
+    """Реальне використання LlamaIndex: ембедінг запиту через
+    `llama_index.embeddings.ollama.OllamaEmbedding` (локально, nomic-embed-text
+    — та сама модель, що й у старому app.py).
+
+    Лінькі створює клієнт, щоб імпорт цього модуля не вимагав запущеного
+    Ollama; помилка станеться лише при фактичному виклику `embed_query`.
+    """
+
+    def __init__(self, model_name: str = "nomic-embed-text") -> None:
+        self._model_name = model_name
+        self._model: Any = None
+
+    def _get_model(self) -> Any:
+        if self._model is None:
+            from llama_index.embeddings.ollama import OllamaEmbedding
+
+            settings = get_settings()
+            self._model = OllamaEmbedding(model_name=self._model_name, base_url=settings.ollama_base_url)
+        return self._model
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._get_model().get_query_embedding(text)
 
 
 class FieldFilterBuilder:
@@ -66,10 +93,12 @@ class HybridAnalogSearch:
         filter_builder: FieldFilterBuilder | None = None,
         fuser: ReciprocalRankFuser | None = None,
         reranker: Reranker | None = None,
+        query_embedder: OllamaQueryEmbedder | None = None,
     ) -> None:
         self._filter_builder = filter_builder or FieldFilterBuilder()
         self._fuser = fuser or ReciprocalRankFuser()
         self._reranker = reranker or Reranker()
+        self._query_embedder = query_embedder or OllamaQueryEmbedder()
         self._settings = get_settings()
 
     def find_analogs(self, query: AnalogSearchQuery) -> list[AnalogSearchResult]:
@@ -95,10 +124,25 @@ class HybridAnalogSearch:
         return results
 
     def _dense_search(self, client, query: AnalogSearchQuery, qdrant_filter) -> list[tuple[str, float]]:  # noqa: ANN001
-        raise NotImplementedError(
-            "Dense-пошук потребує ембедінгу query.free_text — точка розширення "
-            "після підключення моделі ембедінгів."
+        """Dense-гілка гібридного пошуку: ембедінг запиту через LlamaIndex
+        (`OllamaQueryEmbedder`) + `qdrant_client.query_points` по named vector
+        "dense" (схема колекції — `storage.vector_store.ensure_collection`).
+
+        НЕ перевірено запуском: метод `query_points` і параметр `using=`
+        відповідають qdrant-client з підтримкою named vectors — звірити з
+        версією пакета з requirements.txt.
+        """
+        if not query.free_text:
+            return []
+        vector = self._query_embedder.embed_query(query.free_text)
+        response = client.query_points(
+            collection_name=self._settings.qdrant_collection,
+            query=vector,
+            using="dense",
+            query_filter=qdrant_filter,
+            limit=query.limit,
         )
+        return [(str(point.id), point.score) for point in response.points]
 
     def _sparse_search(self, client, query: AnalogSearchQuery, qdrant_filter) -> list[tuple[str, float]]:  # noqa: ANN001
         raise NotImplementedError("Sparse(BM25)-пошук ще не реалізований.")

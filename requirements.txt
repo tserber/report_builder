@@ -9,6 +9,7 @@ pydantic-settings
 python-telegram-bot
 langgraph
 llama-index
+llama-index-embeddings-ollama
 
 # Сховище
 sqlalchemy>=2

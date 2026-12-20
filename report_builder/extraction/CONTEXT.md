@@ -6,18 +6,28 @@
 `PlaceholderMap`.
 
 - `field_extractor.py` — `CloudFieldExtractor.extract(case_id,
-  anonymized_texts) -> ValuationRecord`. `_call_model` — `NotImplementedError`,
-  реальний виклик Groq/Claude/GPT ще не підключений. Контракт: порожнє поле
-  `value=None` краще за вигадане (Правило 2 з docs/ARCHITECTURE.md).
+  anonymized_texts) -> ValuationRecord`. `_call_model` тепер **реально
+  використовує LlamaIndex** (`llama_index.core.program.LLMTextCompletionProgram`
+  над плоскою Pydantic-схемою `_ExtractedFieldsLLMOutput`), а не лише описує
+  намір у коментарі. `_build_llm` (побудова конкретного LlamaIndex LLM-клієнта
+  за провайдером) — досі `NotImplementedError`, бо залежить від остаточного
+  вибору провайдера. Контракт: порожнє поле `value=None` краще за вигадане
+  (Правило 2 з docs/ARCHITECTURE.md).
 
 ## Залежності
-Залежить від `core`. Вхід — `AnonymizedText` з `anonymization`. Вихід
-(`ValuationRecord`) іде в `storage` (через `CaseRepository.save_fields`) і
-далі в `search`/`agent`.
+Залежить від `core` і від пакета `llama-index` (program API). Вхід —
+`AnonymizedText` з `anonymization`. Вихід (`ValuationRecord`) іде в `storage`
+(через `CaseRepository.save_fields`) і далі в `search`/`agent`.
 
 ## Нереалізовано / TODO
-- `_call_model` — реальна інтеграція (LlamaIndex structured output або
-  LlamaExtract, за планом).
+- `_build_llm` — конкретний LlamaIndex LLM-клієнт за провайдером (напр.
+  `llama_index.llms.groq.Groq`), включно з відповідним `llama-index-llms-*`
+  пакетом у requirements.txt (поки не доданий).
+- `source_document_id`/`source_page` для кожного поля завжди `None` —
+  `LLMTextCompletionProgram` над одним суцільним текстом не може надійно
+  вказати документ-джерело; потрібен окремий прохід точкового retrieval по
+  чанках справи для кожного заповненого поля (Правило 3: кожна цифра має
+  джерело — зараз це правило НЕ виконується для витягнутих полів).
 - Немає перевірки NDA-прапорця справи перед викликом хмари — якщо клієнтський
   договір забороняє передачу навіть знеособлених даних, виклик має
   автоматично підмінюватись на локальну модель (план, розділ "NDA"); зараз
