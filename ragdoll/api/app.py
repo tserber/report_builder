@@ -5,9 +5,10 @@
 """
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
 
-from ragdoll.agent.graph import CaseAgentState, ValuationAgent
+from ragdoll.agent.graph import AgentStep, CaseAgentState, ValuationAgent
 from ragdoll.core.exceptions import DuplicateDocumentError, RagdollError
 from ragdoll.ingestion.service import IngestionService
 
@@ -54,12 +55,27 @@ async def confirm_analogs(case_id: str, confirmed_analog_ids: list[str]) -> dict
     )
 
 
+@app.post("/cases/{case_id}/rerun-step")
+async def rerun_step(case_id: str, target_step: AgentStep) -> dict:
+    """Точка розширення: оцінювач править щось раніше в справі (напр. поле
+    площі) і хоче повторно пройти крок (напр. пошук аналогів), не створюючи
+    нову справу. Викликає ValuationAgent.goto_step, а не advance — це не
+    рекурсія, а явний відкат стану (див. ragdoll/agent/graph.py)."""
+    state = _case_states.get(case_id)
+    if state is None:
+        raise HTTPException(status_code=404, detail="Справу не знайдено або сесію агента завершено")
+    raise NotImplementedError(
+        f"Виклик _agent.goto_step(state, {target_step!r}) і повернення оновленого "
+        "стану клієнту ще не підключені."
+    )
+
+
 @app.get("/health")
 async def health() -> dict:
     return {"status": "ok"}
 
 
 @app.exception_handler(RagdollError)
-async def ragdoll_error_handler(_, exc: RagdollError) -> dict:  # noqa: ANN001
+async def ragdoll_error_handler(_request: Request, exc: RagdollError) -> JSONResponse:
     status_code = 409 if isinstance(exc, DuplicateDocumentError) else 422
-    raise HTTPException(status_code=status_code, detail=str(exc))
+    return JSONResponse(status_code=status_code, content={"detail": str(exc)})

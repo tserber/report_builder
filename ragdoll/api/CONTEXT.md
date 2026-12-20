@@ -8,6 +8,9 @@
   - `POST /cases/{case_label}/documents` — завантаження файлу (крок 1 плану).
   - `POST /cases/{case_id}/query` — запуск агента на запит оцінювача.
   - `POST /cases/{case_id}/confirm-analogs` — підтвердження аналогів (крок 6).
+  - `POST /cases/{case_id}/rerun-step` — точка розширення для повторного
+    проходу кроку (викликає `ValuationAgent.goto_step`, не рекурсія —
+    див. `ragdoll/agent/CONTEXT.md`).
   - `GET /health`.
   - Усі основні ендпоінти навмисно `NotImplementedError` — залежать від
     завершення `ingestion`/`agent` інтеграції (конкретно: збереження
@@ -21,12 +24,12 @@
 `calculation`, `reporting`) — транзитивно через `agent`.
 
 ## Нереалізовано / TODO
-- `upload_document`, `start_query`, `confirm_analogs` — тіла ендпоінтів.
+- `upload_document`, `start_query`, `confirm_analogs`, `rerun_step` — тіла
+  ендпоінтів.
 - `_case_states` має переїхати в персистентне сховище разом з LangGraph
   checkpointer (див. `ragdoll/agent/CONTEXT.md`).
-- `ragdoll_error_handler` написаний некоректно для FastAPI exception handler
-  (кидає `HTTPException` замість повернення `JSONResponse`) — виправити перед
-  першим реальним запуском, зараз це НЕ перевірено запуском додатку.
+- `ragdoll_error_handler` тепер повертає `JSONResponse` (виправлено), але
+  досі НЕ перевірено запуском додатку.
 - Немає автентифікації/ролей (план, функція "Доступи").
 
 **Увага:** при зміні ендпоінтів чи контракту стану агента онови цей

@@ -5,35 +5,58 @@
 пошук — розподіл з плану, розділ "Де LlamaIndex, а де LangGraph".
 
 - `graph.py`:
-  - `AgentStep` — enum кроків графа.
+  - `AgentStep` — enum кроків графа. Містить два навмисно порожні слоти
+    `EXTRA_AFTER_ANALOG_CONFIRMATION` і `EXTRA_AFTER_CALCULATION` — точки,
+    куди можна підключити новий обов'язковий крок (напр. "попередження про
+    слабкі аналоги", "чекліст відсутніх документів" з каталогу функцій) через
+    hook, не чіпаючи `_dispatch`.
+  - `_DEFAULT_NEXT_STEP` — мапа "слот -> наступний крок за замовчуванням",
+    окремо від `_dispatch`, щоб додавання нового слота не вимагало правок
+    усередині диспетчера.
   - `CaseAgentState` — стан одного проходження справи (dataclass у пам'яті;
-    **не персистентний** — TODO: LangGraph checkpointer).
-  - `ValuationAgent.advance(state)` — виконує один крок, зупиняється на
-    `AWAIT_ANALOG_CONFIRMATION`/`AWAIT_TEMPLATE_CONFIRMATION` (кидає
-    `RuntimeError`, якщо `advance()` викликано замість `confirm_*`).
-  - `confirm_analogs(state, confirmed)` / `confirm_template(state, template_id)`
-    — точки, де людина підтверджує (Правило 4).
+    **не персистентний** — TODO: LangGraph checkpointer). Має
+    `step_history` (лог пройдених кроків) і `custom_data` (довільний dict
+    для хуків/плагінів, щоб не плодити нові поля в dataclass).
+  - `ValuationAgent.hooks` (`core.hooks.HookRegistry`) — на кожен крок
+    `advance()` викликає `agent.before_<step>` і `agent.after_<step>`.
+    Callback отримує і повертає `CaseAgentState`; може мутувати
+    `custom_data`, редиректити через `state.current_step`, чи просто
+    виконати побічну дію (лог, нотифікація, зовнішній виклик). Це основний
+    механізм "додаткового кроку/дії/видозміни" без зміни коду агента.
+  - `ValuationAgent.goto_step(state, target_step, clear_downstream=True)` —
+    явний (НЕ рекурсивний) повторний прохід кроку: оцінювач/API може
+    попросити агента перерахувати щось заново (напр. після правки поля —
+    повернутись на `SEARCH_ANALOGS`). `_clear_fields_after` визначає, які
+    поля стають недійсними при поверненні на той чи інший крок — додавати
+    нові гілки сюди при появі нових кроків/полів.
+  - `REWINDABLE_STEPS` — множина кроків, дозволених для `goto_step`; зараз
+    усі кроки дозволені, але це готова точка, щоб згодом заборонити відкат
+    на конкретні кроки (напр. після видачі звіту клієнту).
+  - `confirm_analogs`/`confirm_template` — точки, де людина підтверджує
+    (Правило 4).
   - Навмисно НЕ побудовано на `langgraph.graph.StateGraph` — це простий
     кінцевий автомат з таким самим зовнішнім контрактом, щоб `api` міг вже
-    зараз покладатись на `advance`/`confirm_*`, а перехід на реальний
-    LangGraph (з `interrupt()`, checkpointer) не зламає виклики ззовні.
+    зараз покладатись на `advance`/`confirm_*`/`goto_step`, а перехід на
+    реальний LangGraph (з `interrupt()`, checkpointer) не зламає виклики
+    ззовні.
 
 ## Залежності
-Залежить від `core`, `search`, `calculation`, `reporting`. Викликається з
-`api`.
+Залежить від `core` (у т.ч. `core.hooks`), `search`, `calculation`,
+`reporting`. Викликається з `api`.
 
 ## Нереалізовано / TODO
 - Перехід на реальний `langgraph.graph.StateGraph` з `interrupt()` для пауз
   і checkpointer для персистентності стану ("можна продовжити пізніше" —
-  вимога з плану, зараз стан живе тільки в пам'яті процесу).
+  вимога з плану, зараз стан живе тільки в пам'яті процесу, і `step_history`/
+  `custom_data` теж пропадають при рестарті).
 - `_select_template` — правила вибору шаблону за типом об'єкта й метою
   (YAML-правила, за аналогією з "Чеклістом відсутніх документів") ще не
   реалізовані.
 - Немає обробки помилок кроків (`InsufficientAnalogsError` з `search` не
   перехоплюється тут — проростає до виклику `api`).
-- `state._pending_query` записується через `setattr` поза оголошеними полями
-  dataclass — тимчасовий хак, прибрати, додавши поле `pending_query` в
-  `CaseAgentState` явно.
+- Хуки виконуються синхронно й без обробки винятків усередині callback-а —
+  якщо зовнішній hook впаде, впаде весь `advance()`. Додати try/except з
+  логуванням, якщо з'явиться потреба в "м'яких" хуках, що не блокують крок.
 
-**Увага:** при переході на реальний LangGraph StateGraph онови цей
-CONTEXT.md у тому ж коміті.
+**Увага:** при зміні enum кроків, порядку `_DEFAULT_NEXT_STEP` чи контракту
+хуків онови цей CONTEXT.md у тому ж коміті.
