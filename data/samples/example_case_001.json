@@ -1,0 +1,31 @@
+{
+  "case_id": "example-case-001",
+  "source_files": ["techpassport.pdf", "registry_extract.pdf"],
+  "expected_document_types": {
+    "techpassport.pdf": "tech_passport",
+    "registry_extract.pdf": "registry_extract"
+  },
+  "expected_fields": {
+    "case_id": "example-case-001",
+    "object_type": {"value": "apartment", "source_document_id": "techpassport.pdf", "source_page": 1},
+    "address": {"value": "вул. Вигадана, 1, Київ", "source_document_id": "registry_extract.pdf", "source_page": 1},
+    "city": {"value": "Київ", "source_document_id": "registry_extract.pdf", "source_page": 1},
+    "district": {"value": "Оболонський", "source_document_id": null, "source_page": null},
+    "area_sqm": {"value": 65.4, "source_document_id": "techpassport.pdf", "source_page": 1},
+    "floor": {"value": "5/9", "source_document_id": "techpassport.pdf", "source_page": 1},
+    "condition": {"value": null, "source_document_id": null, "source_page": null},
+    "year_built": {"value": 2005, "source_document_id": "techpassport.pdf", "source_page": 1},
+    "valuation_date": {"value": "2026-12-01", "source_document_id": null, "source_page": null},
+    "purpose": {"value": "bank_collateral", "source_document_id": null, "source_page": null},
+    "method": {"value": null, "source_document_id": null, "source_page": null},
+    "value_amount": {"value": null, "source_document_id": null, "source_page": null},
+    "price_per_sqm": {"value": null, "source_document_id": null, "source_page": null}
+  },
+  "expected_sensitive_spans_cleared": true,
+  "known_sensitive_values": [
+    "Вигадана Марія Тестівна",
+    "вул. Вигадана, 1, Київ",
+    "12345678",
+    "1234567890"
+  ]
+}

@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Report Builder: реальні файли справ і реальні еталонні справи (NDA, план
+# розділ "NDA") ніколи не комітяться — лише синтетичний приклад формату й README.
+data/cases/*
+!data/cases/.gitkeep
+data/samples/*
+!data/samples/.gitkeep
+!data/samples/README.md
+!data/samples/example_case_001.json

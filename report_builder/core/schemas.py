@@ -251,6 +251,10 @@ class EvalCase(BaseModel):
     expected_document_types: dict[str, DocumentType]
     expected_fields: ValuationRecord
     expected_sensitive_spans_cleared: bool = True
+    # Відомі чутливі значення із сирих файлів (ПІБ, адреса, ЄДРПОУ/ІПН тощо),
+    # яких НЕ повинно лишитись у знеособленому тексті. Використовується
+    # eval.metrics.count_leaked_sensitive_values для перевірки знеособлення.
+    known_sensitive_values: list[str] = Field(default_factory=list)
 
 
 class EvalMetrics(BaseModel):
