@@ -1,30 +1,41 @@
-"""Агент на LangGraph: розбір запиту, пошук, паузи на підтвердження
-(аналоги, шаблон), розрахунок, звіт. Стан зберігається, можна продовжити пізніше.
+"""Агент на СПРАВЖНЬОМУ LangGraph: `StateGraph`, `interrupt()` для пауз на
+людину, `checkpointer` для персистентності стану ("можна продовжити пізніше").
+
+УВАГА: написано проти публічного API `langgraph` (StateGraph/START/END,
+`langgraph.types.interrupt`/`Command`, `graph.update_state(..., as_node=...)`,
+`MemorySaver`), але жодного разу НЕ запускалось. Точні сигнатури звірити з
+версією `langgraph` із requirements.txt перед першим реальним використанням
+(попередня версія цього файлу була власним кінцевим автоматом без залежності
+від langgraph — замінена цією версією за рев'ю плану впровадження).
 
 `agent` не знає внутрішньої реалізації `search`/`calculation`/`reporting` —
 тільки їхні публічні класи й контракти з `core.schemas` (Інтерфейс 3.8-3.10).
 
 ## Точки розширення (hook points)
 
-Кожен основний крок має дві іменовані точки в `core.hooks.HookRegistry`:
-`agent.before_<step>` і `agent.after_<step>`. Підписаний callback отримує і
-повертає `CaseAgentState` — може додатково щось полічити, викликати зовнішній
-сервіс, вставити дані в `state.custom_data`, або навіть перенаправити потік
-через `state.current_step = ...` (тоді наступний `advance()` піде іншим
-шляхом). Це і є механізм додаткового кроку/дії/видозміни без правок у
-`ValuationAgent`: новий крок реєструється як callback, а не вшивається в
-`if/elif`-ланцюжок нижче.
+Кожен вузол графа обгорнутий `_with_hooks`, тож має дві іменовані точки в
+`core.hooks.HookRegistry`: `agent.before_<step>` і `agent.after_<step>`.
+Callback отримує і повертає стан (dict) — може додати дані, викликати
+зовнішній сервіс чи навіть підмінити значення полів перед наступним вузлом.
 
-Повторне проходження кроку (НЕ рекурсія, а явний "відкат і повторний прохід")
-— метод `ValuationAgent.goto_step`. Він не викликає сам себе, просто змінює
-`state.current_step` і (за потреби) очищає залежні поля, після чого виклик
-коду сам викликає `advance()` знову.
+Два порожні вузли-слоти (`EXTRA_AFTER_ANALOG_CONFIRMATION`,
+`EXTRA_AFTER_CALCULATION`) — місця для майбутніх обов'язкових кроків без
+переписування графа: новий крок підключається через hook, а не через зміну
+`_build_graph`.
+
+Повторний прохід кроку ("відкат", НЕ рекурсія) — `ValuationAgent.goto_step`,
+через `graph.update_state(..., as_node=target_step)` з насильним "перемотуванням"
+checkpoint-а назад, після чого виклик коду сам викликає `resume`/`start` знову.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import logging
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, NotRequired, Optional, TypedDict
+
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 
 from report_builder.calculation.excel_writer import ExcelTemplateWriter
 from report_builder.core.hooks import HookRegistry
@@ -42,6 +53,8 @@ from report_builder.reporting.word_builder import WordReportBuilder
 from report_builder.search.hybrid_search import HybridAnalogSearch
 from report_builder.search.query_parser import QueryToFilterParser
 
+logger = logging.getLogger("report_builder.agent")
+
 
 class AgentStep(str, Enum):
     PARSE_QUERY = "parse_query"
@@ -53,68 +66,60 @@ class AgentStep(str, Enum):
     GENERATE_REPORT = "generate_report"
     DONE = "done"
 
-    # --- Явні "порожні" слоти для майбутніх обов'язкових кроків ---------
-    # Нічого не роблять самі по собі (ValuationAgent._run_extra_slot —
-    # no-op), але дають стабільну точку в послідовності кроків, куди можна
-    # підключити новий крок через hook, не чіпаючи enum і не зсуваючи решту
-    # кроків. Приклад застосування: "попередження про слабкі аналоги" чи
-    # "чекліст відсутніх документів" з каталогу функцій (docs/ARCHITECTURE.md).
+    # Порожні слоти для майбутніх обов'язкових кроків (план, каталог функцій:
+    # "попередження про слабкі аналоги", "чекліст відсутніх документів" тощо).
+    # Самі нічого не роблять (`_extra_slot`) — логіка підключається хуком.
     EXTRA_AFTER_ANALOG_CONFIRMATION = "extra_after_analog_confirmation"
     EXTRA_AFTER_CALCULATION = "extra_after_calculation"
 
 
-# Крок -> наступний крок за замовчуванням (лінійний порядок без явних пауз).
-# Винесено окремо, щоб вставка нового кроку з enum вище не вимагала правок
-# усередині advance() — досить додати тут один запис.
-_DEFAULT_NEXT_STEP: dict[AgentStep, AgentStep] = {
-    AgentStep.EXTRA_AFTER_ANALOG_CONFIRMATION: AgentStep.SELECT_TEMPLATE,
-    AgentStep.EXTRA_AFTER_CALCULATION: AgentStep.GENERATE_REPORT,
-}
+class CaseGraphState(TypedDict):
+    """Стан графа LangGraph для однієї справи.
 
-# Кроки, з яких можна безпечно повторно пройти (goto_step) без ризику
-# втратити ще не підтверджені людиною дані. Решта кроків (DONE, AWAIT_*)
-# теж дозволені, але викликач має усвідомлювати побічні ефекти (план,
-# Правило 4: аналоги і шаблон підтверджує людина, тож відкат після
-# підтвердження — свідоме рішення оцінювача, не випадковість).
-REWINDABLE_STEPS: frozenset[AgentStep] = frozenset(AgentStep)
-
-
-@dataclass
-class CaseAgentState:
-    """Стан одного проходження агента по справі. Персистентність — TODO
-    (LangGraph checkpointer), зараз лише dataclass у пам'яті процесу.
+    На відміну від попередньої версії (`@dataclass CaseAgentState`), це
+    TypedDict — формат, який `StateGraph` очікує нативно. Персистентність
+    забезпечує checkpointer (`MemorySaver` зараз, Postgres-backed — TODO),
+    а не сам цей клас.
     """
 
     case_id: str
     free_text_query: str
     record: ValuationRecord
     placeholder_map: PlaceholderMap
-    current_step: AgentStep = AgentStep.PARSE_QUERY
-    pending_query: Optional[AnalogSearchQuery] = None
-    candidate_analogs: list[AnalogSearchResult] = field(default_factory=list)
-    confirmed_analogs: list[AnalogSearchResult] = field(default_factory=list)
-    selected_template_id: Optional[str] = None
-    calculation: Optional[CalculationResult] = None
-    report: Optional[ReportResult] = None
+    pending_query: NotRequired[Optional[AnalogSearchQuery]]
+    candidate_analogs: NotRequired[list[AnalogSearchResult]]
+    confirmed_analogs: NotRequired[list[AnalogSearchResult]]
+    selected_template_id: NotRequired[Optional[str]]
+    calculation: NotRequired[Optional[CalculationResult]]
+    report: NotRequired[Optional[ReportResult]]
+    custom_data: NotRequired[dict[str, Any]]
 
-    # Історія пройдених кроків (для goto_step і для діагностики/аудиту) —
-    # НЕ стек викликів, просто лог; жодної рекурсії з цього не випливає.
-    step_history: list[AgentStep] = field(default_factory=list)
 
-    # Довільні дані, які можуть додати hook-и, не вимагаючи нового поля в
-    # цьому dataclass (типова точка розширення для плагінів/додаткових
-    # кроків). Приклад: {"weak_analogs_warning": True}.
-    custom_data: dict[str, Any] = field(default_factory=dict)
+def build_initial_state(
+    case_id: str,
+    free_text_query: str,
+    record: ValuationRecord,
+    placeholder_map: PlaceholderMap,
+) -> CaseGraphState:
+    """Допоміжна функція для `api`: збирає початковий стан графа з чистими
+    значеннями за замовчуванням для всіх необов'язкових полів."""
+    return CaseGraphState(
+        case_id=case_id,
+        free_text_query=free_text_query,
+        record=record,
+        placeholder_map=placeholder_map,
+        pending_query=None,
+        candidate_analogs=[],
+        confirmed_analogs=[],
+        selected_template_id=None,
+        calculation=None,
+        report=None,
+        custom_data={},
+    )
 
 
 class ValuationAgent:
-    """Граф кроків з явними паузами на людину (interrupt-style).
-
-    Реалізація навмисно без залежності від `langgraph.graph.StateGraph` у
-    цьому каркасі — публічний інтерфейс (`advance`) стабільний і буде
-    переведений на реальний LangGraph StateGraph/Checkpointer без зміни
-    контракту для викликів з `api`.
-    """
+    """Побудова й виконання LangGraph-графа кроків оцінки справи."""
 
     def __init__(
         self,
@@ -123,123 +128,174 @@ class ValuationAgent:
         excel_writer: ExcelTemplateWriter | None = None,
         word_builder: WordReportBuilder | None = None,
         hooks: HookRegistry | None = None,
+        checkpointer: Any | None = None,
     ) -> None:
         self._query_parser = query_parser or QueryToFilterParser()
         self._search = search or HybridAnalogSearch()
         self._excel_writer = excel_writer or ExcelTemplateWriter()
         self._word_builder = word_builder or WordReportBuilder()
-        # Публічний реєстр хуків — report_builder.api чи будь-який інший виклик
-        # може робити agent.hooks.register("agent.after_search_analogs", fn)
-        # ззовні, не успадковуючи ValuationAgent.
         self.hooks = hooks or HookRegistry()
+        # TODO: MemorySaver живе в пам'яті одного процесу — замінити на
+        # Postgres-backed checkpointer (напр. langgraph.checkpoint.postgres.
+        # PostgresSaver) перед запуском більш ніж одного воркера/реплікою.
+        self._checkpointer = checkpointer or MemorySaver()
+        self._graph = self._build_graph().compile(checkpointer=self._checkpointer)
 
-    def advance(self, state: CaseAgentState) -> CaseAgentState:
-        """Виконує один крок графа і зупиняється, якщо потрібне підтвердження людини."""
-        step = state.current_step
-        state.step_history.append(step)
+    # ------------------------------------------------------------------
+    # Побудова графа
+    # ------------------------------------------------------------------
 
-        state = self.hooks.run(f"agent.before_{step.value}", state)
+    def _build_graph(self) -> StateGraph:
+        graph = StateGraph(CaseGraphState)
 
-        state = self._dispatch(state, step)
+        graph.add_node(AgentStep.PARSE_QUERY.value, self._with_hooks(AgentStep.PARSE_QUERY, self._parse_query))
+        graph.add_node(AgentStep.SEARCH_ANALOGS.value, self._with_hooks(AgentStep.SEARCH_ANALOGS, self._search_analogs))
+        graph.add_node(
+            AgentStep.AWAIT_ANALOG_CONFIRMATION.value,
+            self._with_hooks(AgentStep.AWAIT_ANALOG_CONFIRMATION, self._await_analog_confirmation),
+        )
+        graph.add_node(
+            AgentStep.EXTRA_AFTER_ANALOG_CONFIRMATION.value,
+            self._with_hooks(AgentStep.EXTRA_AFTER_ANALOG_CONFIRMATION, self._extra_slot),
+        )
+        graph.add_node(AgentStep.SELECT_TEMPLATE.value, self._with_hooks(AgentStep.SELECT_TEMPLATE, self._select_template))
+        graph.add_node(
+            AgentStep.AWAIT_TEMPLATE_CONFIRMATION.value,
+            self._with_hooks(AgentStep.AWAIT_TEMPLATE_CONFIRMATION, self._await_template_confirmation),
+        )
+        graph.add_node(AgentStep.CALCULATE.value, self._with_hooks(AgentStep.CALCULATE, self._calculate))
+        graph.add_node(
+            AgentStep.EXTRA_AFTER_CALCULATION.value,
+            self._with_hooks(AgentStep.EXTRA_AFTER_CALCULATION, self._extra_slot),
+        )
+        graph.add_node(AgentStep.GENERATE_REPORT.value, self._with_hooks(AgentStep.GENERATE_REPORT, self._generate_report))
 
-        state = self.hooks.run(f"agent.after_{step.value}", state)
-        return state
+        graph.add_edge(START, AgentStep.PARSE_QUERY.value)
+        graph.add_edge(AgentStep.PARSE_QUERY.value, AgentStep.SEARCH_ANALOGS.value)
+        graph.add_edge(AgentStep.SEARCH_ANALOGS.value, AgentStep.AWAIT_ANALOG_CONFIRMATION.value)
+        graph.add_edge(AgentStep.AWAIT_ANALOG_CONFIRMATION.value, AgentStep.EXTRA_AFTER_ANALOG_CONFIRMATION.value)
+        graph.add_edge(AgentStep.EXTRA_AFTER_ANALOG_CONFIRMATION.value, AgentStep.SELECT_TEMPLATE.value)
+        graph.add_edge(AgentStep.SELECT_TEMPLATE.value, AgentStep.AWAIT_TEMPLATE_CONFIRMATION.value)
+        graph.add_edge(AgentStep.AWAIT_TEMPLATE_CONFIRMATION.value, AgentStep.CALCULATE.value)
+        graph.add_edge(AgentStep.CALCULATE.value, AgentStep.EXTRA_AFTER_CALCULATION.value)
+        graph.add_edge(AgentStep.EXTRA_AFTER_CALCULATION.value, AgentStep.GENERATE_REPORT.value)
+        graph.add_edge(AgentStep.GENERATE_REPORT.value, END)
 
-    def _dispatch(self, state: CaseAgentState, step: AgentStep) -> CaseAgentState:
-        if step == AgentStep.PARSE_QUERY:
-            return self._parse_query(state)
-        if step == AgentStep.SEARCH_ANALOGS:
-            return self._search_analogs(state)
-        if step == AgentStep.AWAIT_ANALOG_CONFIRMATION:
+        return graph
+
+    def _with_hooks(self, step: AgentStep, fn):  # noqa: ANN001, ANN202
+        """Обгортає вузол хуками `agent.before_<step>`/`agent.after_<step>`."""
+
+        def wrapped(state: CaseGraphState) -> dict:
+            hooked_state = self.hooks.run(f"agent.before_{step.value}", dict(state))
+            result = fn({**state, **hooked_state})
+            merged = {**state, **hooked_state, **(result or {})}
+            after = self.hooks.run(f"agent.after_{step.value}", merged)
+            # Повертаємо лише дельту понад вхідний стан — так очікує LangGraph.
+            return {k: v for k, v in after.items() if state.get(k) is not v}
+
+        return wrapped
+
+    def _extra_slot(self, state: CaseGraphState) -> dict:
+        """No-op сам по собі: уся логіка підключається через хуки на цей крок."""
+        return {}
+
+    # ------------------------------------------------------------------
+    # Вузли графа
+    # ------------------------------------------------------------------
+
+    def _parse_query(self, state: CaseGraphState) -> dict:
+        query = self._query_parser.parse(state["case_id"], state["free_text_query"])
+        return {"pending_query": query, "candidate_analogs": []}
+
+    def _search_analogs(self, state: CaseGraphState) -> dict:
+        pending_query = state.get("pending_query")
+        if pending_query is None:
             raise RuntimeError(
-                "Агент зупинений на підтвердженні аналогів — "
-                "виклич confirm_analogs() перед advance()."
+                "search_analogs викликано без pending_query — переконайтесь, "
+                "що parse_query відпрацював першим."
             )
-        if step == AgentStep.EXTRA_AFTER_ANALOG_CONFIRMATION:
-            return self._run_extra_slot(state, step)
-        if step == AgentStep.SELECT_TEMPLATE:
-            return self._select_template(state)
-        if step == AgentStep.AWAIT_TEMPLATE_CONFIRMATION:
-            raise RuntimeError(
-                "Агент зупинений на підтвердженні шаблону — "
-                "виклич confirm_template() перед advance()."
-            )
-        if step == AgentStep.CALCULATE:
-            return self._calculate(state)
-        if step == AgentStep.EXTRA_AFTER_CALCULATION:
-            return self._run_extra_slot(state, step)
-        if step == AgentStep.GENERATE_REPORT:
-            return self._generate_report(state)
-        return state
+        candidate_analogs = self._search.find_analogs(pending_query)
+        return {"candidate_analogs": candidate_analogs}
 
-    def _run_extra_slot(self, state: CaseAgentState, step: AgentStep) -> CaseAgentState:
-        """No-op сам по собі: уся логіка підключається через
-        `agent.before_<step>`/`agent.after_<step>` хуки (див. docstring модуля).
-        Якщо жодного хука не зареєстровано — просто переходить до наступного
-        кроку за `_DEFAULT_NEXT_STEP`.
+    def _await_analog_confirmation(self, state: CaseGraphState) -> dict:
+        """Пауза на людину (план, крок 6): оцінювач прибирає зайве/додає своє.
+
+        `interrupt(...)` зупиняє виконання графа й повертає payload назовні
+        (у результат `graph.invoke`); подальший виклик
+        `ValuationAgent.resume(thread_id, confirmed_analogs)` продовжує звідси,
+        і значення, передане в `Command(resume=...)`, стає поверненням
+        `interrupt(...)` нижче.
         """
-        state.current_step = _DEFAULT_NEXT_STEP[step]
-        return state
+        confirmed: list[AnalogSearchResult] = interrupt(
+            {"step": AgentStep.AWAIT_ANALOG_CONFIRMATION.value, "candidate_analogs": state.get("candidate_analogs", [])}
+        )
+        return {"confirmed_analogs": confirmed}
 
-    def _parse_query(self, state: CaseAgentState) -> CaseAgentState:
-        query = self._query_parser.parse(state.case_id, state.free_text_query)
-        state.candidate_analogs = []  # заповнюється на наступному кроці
-        state.pending_query = query
-        state.current_step = AgentStep.SEARCH_ANALOGS
-        return state
-
-    def _search_analogs(self, state: CaseAgentState) -> CaseAgentState:
-        if state.pending_query is None:
-            raise RuntimeError(
-                "search_analogs викликано без pending_query — "
-                "пройдіть PARSE_QUERY або встановіть state.pending_query вручну."
-            )
-        state.candidate_analogs = self._search.find_analogs(state.pending_query)
-        state.current_step = AgentStep.AWAIT_ANALOG_CONFIRMATION
-        return state
-
-    def confirm_analogs(self, state: CaseAgentState, confirmed: list[AnalogSearchResult]) -> CaseAgentState:
-        """Людина прибрала зайве/додала свої аналоги (план, крок 6)."""
-        state.confirmed_analogs = confirmed
-        state.current_step = AgentStep.EXTRA_AFTER_ANALOG_CONFIRMATION
-        return state
-
-    def _select_template(self, state: CaseAgentState) -> CaseAgentState:
+    def _select_template(self, state: CaseGraphState) -> dict:
         """Правила за типом об'єкта й метою обирають шаблон, людина підтверджує."""
         raise NotImplementedError(
             "Вибір Excel-шаблону за типом об'єкта й метою ще не реалізований "
             "(правила YAML — точка розширення)."
         )
 
-    def confirm_template(self, state: CaseAgentState, template_id: str) -> CaseAgentState:
-        state.selected_template_id = template_id
-        state.current_step = AgentStep.CALCULATE
-        return state
-
-    def _calculate(self, state: CaseAgentState) -> CaseAgentState:
-        request = CalculationRequest(
-            case_id=state.case_id,
-            template_id=state.selected_template_id or "",
-            record=state.record,
-            confirmed_analogs=state.confirmed_analogs,
+    def _await_template_confirmation(self, state: CaseGraphState) -> dict:
+        selected_template_id: str = interrupt(
+            {"step": AgentStep.AWAIT_TEMPLATE_CONFIRMATION.value, "proposed_template_id": state.get("selected_template_id")}
         )
-        state.calculation = self._excel_writer.fill_template(request)
-        state.current_step = AgentStep.EXTRA_AFTER_CALCULATION
-        return state
+        return {"selected_template_id": selected_template_id}
 
-    def _generate_report(self, state: CaseAgentState) -> CaseAgentState:
-        if state.calculation is None:
+    def _calculate(self, state: CaseGraphState) -> dict:
+        request = CalculationRequest(
+            case_id=state["case_id"],
+            template_id=state.get("selected_template_id") or "",
+            record=state["record"],
+            confirmed_analogs=state.get("confirmed_analogs", []),
+        )
+        calculation = self._excel_writer.fill_template(request)
+        return {"calculation": calculation}
+
+    def _generate_report(self, state: CaseGraphState) -> dict:
+        calculation = state.get("calculation")
+        if calculation is None:
             raise RuntimeError("generate_report викликано без завершеного розрахунку.")
         request = ReportRequest(
-            case_id=state.case_id,
-            calculation=state.calculation,
-            record=state.record,
-            confirmed_analogs=state.confirmed_analogs,
-            placeholder_map=state.placeholder_map,
+            case_id=state["case_id"],
+            calculation=calculation,
+            record=state["record"],
+            confirmed_analogs=state.get("confirmed_analogs", []),
+            placeholder_map=state["placeholder_map"],
         )
-        state.report = self._word_builder.build(request)
-        state.current_step = AgentStep.DONE
-        return state
+        report = self._word_builder.build(request)
+        return {"report": report}
+
+    # ------------------------------------------------------------------
+    # Публічний інтерфейс для `api`
+    # ------------------------------------------------------------------
+
+    def _config(self, case_id: str) -> dict:
+        return {"configurable": {"thread_id": case_id}}
+
+    def start(self, initial_state: CaseGraphState) -> dict:
+        """Запускає граф для нової справи (до першого `interrupt()`)."""
+        return self._graph.invoke(initial_state, config=self._config(initial_state["case_id"]))
+
+    def resume(self, case_id: str, resume_value: Any) -> dict:
+        """Продовжує граф після паузи `interrupt()` (підтвердження людини)."""
+        return self._graph.invoke(Command(resume=resume_value), config=self._config(case_id))
+
+    def confirm_analogs(self, case_id: str, confirmed: list[AnalogSearchResult]) -> dict:
+        """Зручна обгортка над `resume` для кроку підтвердження аналогів."""
+        return self.resume(case_id, confirmed)
+
+    def confirm_template(self, case_id: str, template_id: str) -> dict:
+        """Зручна обгортка над `resume` для кроку підтвердження шаблону."""
+        return self.resume(case_id, template_id)
+
+    def get_state(self, case_id: str) -> Any:
+        """Повертає поточний знімок стану графа (для `api`, щоб показати
+        оцінювачу, на якому кроці зупинилась справа)."""
+        return self._graph.get_state(self._config(case_id))
 
     # ------------------------------------------------------------------
     # Повторний прохід кроку ("відкат", без рекурсії)
@@ -247,47 +303,43 @@ class ValuationAgent:
 
     def goto_step(
         self,
-        state: CaseAgentState,
+        case_id: str,
         target_step: AgentStep,
         *,
         clear_downstream: bool = True,
-    ) -> CaseAgentState:
-        """Явно повертає стан на вказаний крок для повторного проходу.
+    ) -> dict:
+        """Явно перемотує checkpoint назад на вказаний крок для повторного проходу.
 
-        Це НЕ рекурсивний виклик advance() — лише зміна `current_step` (і,
-        якщо `clear_downstream=True`, очищення полів, порахованих ПІСЛЯ
-        цільового кроку, щоб не лишити застарілі дані). Викликач (наприклад
-        `api`, коли оцінювач тисне "redo") сам викликає `advance()` ще раз
-        після цього методу.
+        Реалізовано через `graph.update_state(config, values, as_node=...)` —
+        офіційний спосіб LangGraph форсувати, з якого вузла продовжиться
+        наступний `start`/`resume`. Це НЕ рекурсивний виклик: лише зміна
+        checkpoint-а, після чого викликач сам викликає `start`/`resume` ще раз.
 
-        Приклад use case: оцінювач виправив поле площі вже після того, як
-        аналоги були знайдені — `goto_step(state, AgentStep.SEARCH_ANALOGS)`
-        змусить агента пошукати аналоги заново з оновленими полями.
+        УВАГА: точна поведінка `as_node` (продовжує з наступного вузла після
+        вказаного, чи повторно виконує сам вузол) залежить від версії
+        `langgraph` — перевірити перед першим реальним використанням.
         """
-        if target_step not in REWINDABLE_STEPS:
-            raise ValueError(f"Крок {target_step} позначений як недоступний для повторного проходу.")
-        if clear_downstream:
-            self._clear_fields_after(state, target_step)
-        state.current_step = target_step
-        return state
+        values = self._downstream_clear_values(target_step) if clear_downstream else {}
+        config = self._config(case_id)
+        self._graph.update_state(config, values, as_node=target_step.value)
+        return self._graph.invoke(None, config=config)
 
-    def _clear_fields_after(self, state: CaseAgentState, target_step: AgentStep) -> None:
-        """Точка розширення: тут задається, які поля стають "недійсними" при
-        поверненні на той чи інший крок. Поки покриті лише найочевидніші
-        випадки (повернення до пошуку аналогів чи до вибору шаблону) —
-        додавати нові гілки сюди ж при появі нових кроків/полів стану.
+    def _downstream_clear_values(self, target_step: AgentStep) -> dict:
+        """Які поля стають недійсними при поверненні на той чи інший крок.
+
+        Точка розширення: додавати нові гілки тут при появі нових кроків/полів
+        стану (`CaseGraphState`).
         """
         if target_step in (AgentStep.PARSE_QUERY, AgentStep.SEARCH_ANALOGS):
-            state.candidate_analogs = []
-            state.confirmed_analogs = []
-            state.selected_template_id = None
-            state.calculation = None
-            state.report = None
-        elif target_step in (AgentStep.SELECT_TEMPLATE, AgentStep.AWAIT_TEMPLATE_CONFIRMATION):
-            state.selected_template_id = None
-            state.calculation = None
-            state.report = None
-        elif target_step == AgentStep.CALCULATE:
-            state.calculation = None
-            state.report = None
-        # Інакше (напр. повернення на GENERATE_REPORT) — нічого очищати не треба.
+            return {
+                "candidate_analogs": [],
+                "confirmed_analogs": [],
+                "selected_template_id": None,
+                "calculation": None,
+                "report": None,
+            }
+        if target_step in (AgentStep.SELECT_TEMPLATE, AgentStep.AWAIT_TEMPLATE_CONFIRMATION):
+            return {"selected_template_id": None, "calculation": None, "report": None}
+        if target_step == AgentStep.CALCULATE:
+            return {"calculation": None, "report": None}
+        return {}

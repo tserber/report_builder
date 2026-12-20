@@ -5,23 +5,22 @@
 """
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from report_builder.agent.graph import AgentStep, CaseAgentState, ValuationAgent
+from report_builder.agent.graph import AgentStep, ValuationAgent
 from report_builder.core.exceptions import DuplicateDocumentError, ReportBuilderError
 from report_builder.ingestion.service import IngestionService
 
 app = FastAPI(title="Report Builder — асистент оцінювача")
 
 _ingestion_service = IngestionService()
+# ValuationAgent сам тримає стан справ через LangGraph checkpointer
+# (MemorySaver зараз — у пам'яті цього процесу; TODO Postgres-backed
+# checkpointer перед масштабуванням на кілька воркерів, див.
+# report_builder/agent/CONTEXT.md). Окремого _case_states тут більше не
+# потрібно — ключ стану це сам case_id (thread_id для LangGraph).
 _agent = ValuationAgent()
-
-# Стан справ, що проходять агента, в пам'яті процесу.
-# TODO: винести в storage/Redis разом із реальним LangGraph checkpointer
-# (report_builder/agent/CONTEXT.md) — зараз це блокер для масштабування за межі
-# одного процесу/воркера.
-_case_states: dict[str, CaseAgentState] = {}
 
 
 @app.post("/cases/{case_label}/documents")
@@ -36,22 +35,27 @@ async def upload_document(case_label: str, file: UploadFile) -> dict:
 
 @app.post("/cases/{case_id}/query")
 async def start_query(case_id: str, free_text_query: str) -> dict:
-    """Крок агента: розбір запиту, пошук аналогів, пауза на підтвердження."""
+    """Крок агента: розбір запиту, пошук аналогів, пауза на підтвердження
+    (interrupt() всередині ValuationAgent._await_analog_confirmation)."""
     raise NotImplementedError(
-        "Ініціалізація CaseAgentState (потрібні record і placeholder_map зі "
-        "storage за case_id) і виклик ValuationAgent.advance ще не підключені."
+        "Побудова build_initial_state(case_id, free_text_query, record, "
+        "placeholder_map) з полями/плейсхолдерами зі storage і виклик "
+        "_agent.start(...) ще не підключені."
     )
 
 
 @app.post("/cases/{case_id}/confirm-analogs")
 async def confirm_analogs(case_id: str, confirmed_analog_ids: list[str]) -> dict:
-    """Крок 6 плану: оцінювач прибирає зайві аналоги або додає свої."""
-    state = _case_states.get(case_id)
-    if state is None:
-        raise HTTPException(status_code=404, detail="Справу не знайдено або сесію агента завершено")
+    """Крок 6 плану: оцінювач прибирає зайві аналоги або додає свої.
+
+    Продовжує граф через `ValuationAgent.confirm_analogs` (обгортка над
+    `resume`/`Command(resume=...)` LangGraph) — не рекурсивний виклик, а
+    продовження з того самого checkpoint-а, на якому зупинився `interrupt()`.
+    """
     raise NotImplementedError(
-        "Фільтрація state.candidate_analogs за confirmed_analog_ids і виклик "
-        "agent.confirm_analogs ще не реалізовані."
+        "Фільтрація candidate_analogs поточного стану (через _agent.get_state) "
+        "за confirmed_analog_ids і виклик _agent.confirm_analogs(case_id, ...) "
+        "ще не реалізовані."
     )
 
 
@@ -59,15 +63,20 @@ async def confirm_analogs(case_id: str, confirmed_analog_ids: list[str]) -> dict
 async def rerun_step(case_id: str, target_step: AgentStep) -> dict:
     """Точка розширення: оцінювач править щось раніше в справі (напр. поле
     площі) і хоче повторно пройти крок (напр. пошук аналогів), не створюючи
-    нову справу. Викликає ValuationAgent.goto_step, а не advance — це не
-    рекурсія, а явний відкат стану (див. report_builder/agent/graph.py)."""
-    state = _case_states.get(case_id)
-    if state is None:
-        raise HTTPException(status_code=404, detail="Справу не знайдено або сесію агента завершено")
+    нову справу. Викликає ValuationAgent.goto_step — явний відкат checkpoint-а,
+    не рекурсія (див. report_builder/agent/graph.py)."""
     raise NotImplementedError(
-        f"Виклик _agent.goto_step(state, {target_step!r}) і повернення оновленого "
-        "стану клієнту ще не підключені."
+        f"Виклик _agent.goto_step({case_id!r}, {target_step!r}) і повернення "
+        "оновленого стану клієнту ще не підключені."
     )
+
+
+@app.get("/cases/{case_id}/state")
+async def get_case_state(case_id: str) -> dict:
+    """Точка розширення: показати оцінювачу, на якому кроці зараз справа
+    (напр. щоб веб-інтерфейс намалював прогрес). Обгортка над
+    `ValuationAgent.get_state`."""
+    raise NotImplementedError("Серіалізація _agent.get_state(case_id) у відповідь ще не реалізована.")
 
 
 @app.get("/health")
