@@ -1,0 +1,176 @@
+# Report Builder (report_builder) — загальний контекст проєкту
+
+Цей файл — верхньорівневий статус-звіт для людини чи наступного агента, яка
+відкриває репозиторій вперше. Деталі по кожному модулю — у `report_builder/<модуль>/
+CONTEXT.md`, повна архітектура й план впровадження — у `docs/ARCHITECTURE.md`.
+Нічого з описаного нижче **не запускалось і не тестувалось** — це кістяк.
+
+**Правило**: при будь-якій подальшій зміні коду — оновлювати CONTEXT.md тієї
+папки, де сталася зміна, і цей файл, якщо змінився загальний статус проєкту.
+
+## 1. Що це за проєкт
+
+Джерело вимог — документ плану «Report Builder: план розвитку системи оцінки»
+(Oleh, 19.12.2026), наданий користувачем у форматі PDF. Вихідна точка: простий
+RAG на ~260 рядків коду (FastAPI + Telegram-бот + Ollama + Qdrant) для
+оцінювача нерухомості. Мета: перетворити його на агента-асистента оцінювача,
+який:
+
+- приймає впереміш файли справи (техпаспорт, витяг, договір, фото, рахунки),
+- сам класифікує, групує й знеособлює їх,
+- витягує поля об'єкта,
+- знаходить ринкові аналоги,
+- рахує вартість через Excel-шаблон (ніколи сам, формулами в Excel),
+- віддає готовий звіт у Word,
+- увесь час показує оцінювачу, звідки взята кожна цифра, і зупиняється на
+  трьох критичних точках для підтвердження людиною (поля, аналоги, шаблон).
+
+Супутня мета автора — показати на співбесіді роботу з LlamaIndex і LangGraph.
+
+## 2. Що зроблено в цій сесії (хронологія)
+
+Робота велась ітеративно, з комітом і пушем у `origin/main` після кожного
+завершеного шару (без запуску коду на жодному кроці):
+
+1. **`ad00c51`** — `docs/ARCHITECTURE.md` (порядок 5 шарів, модулі, повний
+   перелік міжмодульних інтерфейсів), `report_builder/core` (контракти-схеми,
+   конфіг, трасування, винятки), `report_builder/storage` (ORM Postgres + клієнт
+   Qdrant), Етап 1: `ingestion` → `parsing` → `classification` → `grouping`.
+2. **`63f74ef`** — Етап 2-3: `anonymization` (три шари: regex → Presidio/NER
+   → Qwen-контролер, таблиця плейсхолдерів) і `extraction` (єдина межа
+   виходу знеособленого тексту в хмарний LLM).
+3. **`d9233b7`** — Етап 4-5: `search` (фільтр → гібрид BM25+вектори через
+   RRF → reranker), `agent` (кінцевий автомат у стилі LangGraph з паузами на
+   людину), `calculation`/`reporting` — навмисні плейсхолдери до появи
+   реальних Excel/Word шаблонів компанії.
+4. **`46dae7f`** — `api` (FastAPI, єдина точка входу), `bot.py` (Telegram,
+   лише переслання в API), `eval` (Етап 0 — еталони й метрики), плюс
+   інфраструктура: `docker-compose.yml`, `Dockerfile`, `requirements.txt`,
+   `.env.example`, `pyproject.toml`, оновлений `README.md`.
+5. **Самостійне рев'ю коду** (AST-перевірка синтаксису й невикористаних
+   імпортів без встановлення/запуску залежностей) — знайдено й зафіксовано:
+   некоректний FastAPI exception handler (кидав замість повертати Response),
+   занадто широкі regex для ЄДРПОУ/ІПН, крихкий спосіб передачі
+   проміжного стану в агенті, захардкоджений розмір вектора в Qdrant.
+6. **`1d3ed66`** — додано `report_builder/core/hooks.py` (`HookRegistry`) і точки
+   розширення в агенті: `before_<step>`/`after_<step>` хуки на кожен крок,
+   два порожні слоти (`EXTRA_AFTER_ANALOG_CONFIRMATION`,
+   `EXTRA_AFTER_CALCULATION`) під майбутні обов'язкові кроки, і
+   `goto_step()` — явний (не рекурсивний) повторний прохід кроку з
+   продуманим очищенням застарілих полів стану. Заразом виправлено знайдений
+   раніше баг exception handler-а і прибрано крихкий `_pending_query`-хак
+   (тепер це оголошене поле `pending_query` у `CaseAgentState`).
+7. **`4722eb8`** — прибрано випадково закомічену службову папку `.idea/` і
+   додано її в `.gitignore`.
+
+Кожен крок (2-6) супроводжувався `CONTEXT.md`-файлом у відповідній
+підпапці `report_builder/` (і оновленням `report_builder/CONTEXT.md` — зведеної карти).
+
+## 3. Технологічний стек (за планом, станом на зараз — оголошений у коді/конфігах, не запущений)
+
+| Категорія | Технологія | Де в коді |
+|---|---|---|
+| Веб-фреймворк / API | FastAPI, Uvicorn | `report_builder/api/app.py` |
+| Контракти даних | Pydantic v2, pydantic-settings | `report_builder/core/schemas.py`, `config.py` |
+| Агент | LangGraph (концептуально; зараз власний кінцевий автомат із сумісним інтерфейсом) | `report_builder/agent/graph.py` |
+| Документи/пошук | LlamaIndex (заплановано для нарізки/structured output/індексу) | `report_builder/parsing`, `report_builder/extraction` (точки інтеграції) |
+| Парсинг/OCR | Docling | `report_builder/parsing/docling_parser.py` |
+| Локальні моделі | Ollama (класифікація, контролер знеособлення) | `report_builder/classification`, `report_builder/anonymization` |
+| Хмарні моделі | Groq / Anthropic / OpenAI (конфігурується) | `report_builder/extraction/field_extractor.py`, `report_builder/reporting/word_builder.py` |
+| Знеособлення | regex (своя реалізація) + Presidio + spaCy/GLiNER | `report_builder/anonymization/anonymizer.py` |
+| Реляційна БД | PostgreSQL + SQLAlchemy 2.x ORM | `report_builder/storage/models.py`, `repository.py` |
+| Векторна БД | Qdrant (dense + sparse/BM25, RRF-злиття) | `report_builder/storage/vector_store.py`, `report_builder/search/hybrid_search.py` |
+| Черга/воркери | Celery + RabbitMQ | `report_builder/ingestion/tasks.py`, `docker-compose.yml` |
+| Розрахунок | Excel (openpyxl, LibreOffice headless для перевірки) | `report_builder/calculation/excel_writer.py` |
+| Звіт | docxtpl (Word, шаблони Jinja) | `report_builder/reporting/word_builder.py` |
+| Бот | python-telegram-bot | `report_builder/bot.py` |
+| Спостереження | Langfuse (self-hosted), Sentry | `report_builder/core/tracing.py` |
+| Контейнеризація | Docker, Docker Compose | `Dockerfile`, `docker-compose.yml` |
+| Точки розширення | власний `HookRegistry` (без зовнішньої бібліотеки) | `report_builder/core/hooks.py` |
+
+Усі версії пакетів у `requirements.txt` навмисно не зафіксовані — кодова база
+ще жодного разу не встановлювалась і не запускалась.
+
+## 4. Поточна структура репозиторію
+
+```
+report_builder/
+├── CONTEXT.md                 <- цей файл
+├── README.md                  <- короткий опис + карта структури
+├── docs/
+│   └── ARCHITECTURE.md        <- повна архітектура, 5 шарів, інтерфейси, 8 етапів плану
+├── docker-compose.yml         <- postgres, qdrant, rabbitmq, ollama, api, worker, bot (не перевірено)
+├── Dockerfile                 <- образ під api/worker/bot (не перевірено)
+├── requirements.txt           <- залежності без зафіксованих версій
+├── pyproject.toml             <- метадані пакета report_builder
+├── .env.example                <- усі змінні середовища з report_builder/core/config.py
+├── data/
+│   ├── cases/                 <- (порожньо) сюди лягають оригінали файлів справ локально
+│   └── samples/                <- (порожньо) сюди мають лягти еталонні справи Етапу 0
+├── tests/                      <- (порожньо, навмисно — тестів ще не писали)
+└── report_builder/
+    ├── CONTEXT.md              <- зведена карта стану всіх підпакетів
+    ├── __init__.py
+    ├── bot.py                  <- Telegram-інтерфейс (хендлери-заглушки)
+    ├── core/                   <- контракти, конфіг, трасування, винятки, хуки
+    ├── storage/                <- Postgres ORM + репозиторії, клієнт Qdrant
+    ├── ingestion/               <- приймання файлів, реєстр, Celery-таска (заглушка)
+    ├── parsing/                 <- Docling-обгортка, structural chunking
+    ├── classification/          <- тип документа через Ollama (заглушка виклику)
+    ├── grouping/                <- групування у справи (кадастр-regex готовий)
+    ├── anonymization/           <- 3-шарове знеособлення + плейсхолдери
+    ├── extraction/              <- витягування полів (межа хмари)
+    ├── search/                  <- гібридний пошук аналогів + розбір запиту
+    ├── agent/                   <- кінцевий автомат (LangGraph-подібний) + хуки
+    ├── calculation/             <- запис в Excel (плейсхолдер, чекає шаблони)
+    ├── reporting/                <- збирання Word (плейсхолдер, чекає шаблони)
+    ├── api/                      <- FastAPI, єдина точка входу
+    └── eval/                     <- еталони й метрики (Етап 0)
+```
+
+Кожна папка в `report_builder/` має власний `CONTEXT.md` із переліком файлів,
+залежностей і списком TODO/NotImplementedError у цій папці.
+
+## 5. Статус по кожному модулю (коротко)
+
+| Модуль | Реалізовано | Головний блокер/TODO |
+|---|---|---|
+| `core` | контракти, конфіг, винятки, хуки | `tracing.py` — no-op, немає реальної Langfuse-інтеграції |
+| `storage` | ORM + репозиторії; схема Qdrant-колекції | немає Alembic-міграцій; пошук у Qdrant ще не тут, а в `search` |
+| `ingestion` | хеш, реєстр, копіювання файлу | черга (`tasks.py`) — `NotImplementedError` |
+| `parsing` | контракти, структура чанків | мапінг `DoclingDocument -> ParsedBlock` — `NotImplementedError` (найкритичніший TODO шару) |
+| `classification` | побудова промпт-контексту, поріг впевненості | виклик Ollama — `NotImplementedError` |
+| `grouping` | кадастровий номер (regex) | розпізнавання адрес — заглушка (завжди None) |
+| `anonymization` | regex-шар (широкуватий), оркестрація трьох шарів | Presidio/NER і Qwen-контролер — `NotImplementedError` |
+| `extraction` | контракт виклику, мапінг у `ValuationRecord` | виклик хмарної моделі — `NotImplementedError` |
+| `search` | фільтр по `eq`, RRF-злиття (реалізовано) | dense/sparse пошук і reranker — `NotImplementedError` |
+| `agent` | кінцевий автомат, паузи на людину, хуки, `goto_step` | `_select_template` — `NotImplementedError`; стан лише в пам'яті процесу |
+| `calculation` | інтерфейс `fill_template` | усе тіло — чекає реальних Excel-шаблонів компанії |
+| `reporting` | `PlaceholderRestorer` (реалізовано) | генерація тексту й `_render_docx` — чекають Word-шаблонів |
+| `api` | маршрути оголошені, обробник помилок виправлено | тіла `upload_document`/`start_query`/`confirm_analogs`/`rerun_step` — `NotImplementedError` |
+| `eval` | завантаження еталонів з JSON | самі метрики — `NotImplementedError` (залежать від інших модулів); еталонних даних ще немає |
+| `bot.py` | структура хендлерів, конфіг токена | пересилання в `api` — `NotImplementedError` |
+
+## 6. Де зберігаються дані (підсумок; детальніше — відповідь у чаті й `docs/ARCHITECTURE.md`)
+
+- **Оригінали файлів справ** — локально, `./data/cases/<case_id>/`
+  (`REPORT_BUILDER_STORAGE_ROOT`); у хмарній версії — S3.
+- **Реєстр, поля, плейсхолдери, журнал** — PostgreSQL (`storage_root`
+  Docker-том локально, RDS на AWS). Таблиця плейсхолдерів ніколи не виходить
+  з цього контуру.
+- **Шматки/ембедінги** — Qdrant (Docker-том локально, Qdrant Cloud/ECS на AWS).
+- **Локальні моделі** — Ollama (окремий Docker-том з вагами).
+- **Хмара** — лише знеособлений текст для витягування полів і генерації
+  тексту звіту (Groq/Anthropic/OpenAI, конфігурується).
+- **Трейси** — Langfuse self-hosted, локально/на тому ж сервері.
+
+## 7. Що НЕ зроблено (свідомо, за межами цієї сесії)
+
+- Жодна зовнішня залежність не встановлювалась, жоден файл коду не
+  виконувався, Docker-образи не збирались.
+- Немає жодного тесту (`tests/` порожня) — за прямою вказівкою користувача
+  в цій сесії: "лише кістяк, без тестів і без проженення коду".
+- Немає реальних Excel/Word шаблонів компанії — `calculation`/`reporting`
+  тому лишені плейсхолдерами.
+- Немає еталонного набору справ (`data/samples/` порожня) — Етап 0 з плану
+  ще не виконаний по суті, лише підготовлений каркас під нього.

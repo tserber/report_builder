@@ -7,6 +7,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY ragdoll ./ragdoll
+COPY report_builder ./report_builder
 
-CMD ["uvicorn", "ragdoll.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "report_builder.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

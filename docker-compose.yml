@@ -6,9 +6,9 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: ragdoll
-      POSTGRES_PASSWORD: ragdoll
-      POSTGRES_DB: ragdoll
+      POSTGRES_USER: report_builder
+      POSTGRES_PASSWORD: report_builder
+      POSTGRES_DB: report_builder
     ports:
       - "5432:5432"
     volumes:
@@ -38,7 +38,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: uvicorn ragdoll.api.app:app --host 0.0.0.0 --port 8000
+    command: uvicorn report_builder.api.app:app --host 0.0.0.0 --port 8000
     ports:
       - "8000:8000"
     env_file: .env
@@ -52,7 +52,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: celery -A ragdoll.ingestion.tasks worker --loglevel=info
+    command: celery -A report_builder.ingestion.tasks worker --loglevel=info
     env_file: .env
     depends_on:
       - postgres
@@ -64,7 +64,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: python -m ragdoll.bot
+    command: python -m report_builder.bot
     env_file: .env
     depends_on:
       - api

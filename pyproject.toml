@@ -1,8 +1,8 @@
 [project]
-name = "ragdoll"
+name = "report_builder"
 version = "0.1.0"
 description = "Асистент оцінювача: аналоги до запиту і розрахунок вартості за шаблоном"
 requires-python = ">=3.11"
 
 [tool.setuptools.packages.find]
-include = ["ragdoll*"]
+include = ["report_builder*"]
