@@ -105,6 +105,26 @@ RAG на ~260 рядків коду (FastAPI + Telegram-бот + Ollama + Qdrant
 залишаються ті самі TODO, що й у решті проєкту — підключення реальних
 зовнішніх сервісів і даних, яких ще немає.
 
+**22.12.2026 — повне версіонування промптів/моделей/шаблонів.** Запит
+користувача: версіонувати всі промпти AI LLM-системи, моделі й "усе, що
+можна версіонувати" (без нового підпакета — відкладено на потім).
+
+16. Додано `report_builder/core/versioning.py`: загальний `VersionedRegistry[T]`
+    і п'ять глобальних реєстрів — `prompt_registry`, `classification_taxonomy_registry`,
+    `anonymization_ruleset_registry`, `excel_template_registry`,
+    `word_template_registry`. Кожен модуль (`classification`, `extraction`,
+    `anonymization`, `reporting`, `calculation`) реєструє свою поточну
+    версію(ї) при імпорті у власному файлі. Контракти (`core/schemas.py`)
+    отримали поля провенансу: `DocumentClassification.model_name/
+    prompt_version/taxonomy_version`, `ValuationRecord.extraction_model_name/
+    extraction_prompt_version`, `AnonymizedText.ruleset_version`,
+    `CalculationResult.template_version`, `ReportResult.report_model_name/
+    report_prompt_version/word_template_version`. Заразом додано спільну
+    константу `VALUATION_RECORD_FIELD_NAMES` і виправлено нею реальний баг:
+    `CaseRepository.save_fields` раніше ітерував `record.model_dump()`
+    наосліп, що зламалося б об нові плоскі поля провенансу — тепер ітерує
+    лише фактичні поля об'єкта.
+
 Кожен крок із цього списку супроводжувався `CONTEXT.md`-файлом у відповідній
 підпапці `report_builder/` (і оновленням `report_builder/CONTEXT.md` — зведеної карти).
 
@@ -129,6 +149,7 @@ RAG на ~260 рядків коду (FastAPI + Telegram-бот + Ollama + Qdrant
 | Спостереження | Langfuse (self-hosted), Sentry | `report_builder/core/tracing.py` |
 | Контейнеризація | Docker, Docker Compose | `Dockerfile`, `docker-compose.yml` |
 | Точки розширення | власний `HookRegistry` (без зовнішньої бібліотеки) | `report_builder/core/hooks.py` |
+| Версіонування | власний `VersionedRegistry` (промпти/моделі/шаблони/таксономії/правила) | `report_builder/core/versioning.py` |
 
 Усі версії пакетів у `requirements.txt` навмисно не зафіксовані — кодова база
 ще жодного разу не встановлювалась і не запускалась.

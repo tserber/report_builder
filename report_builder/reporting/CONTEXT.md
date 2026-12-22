@@ -14,6 +14,17 @@
   - `WordReportBuilder.build(request) -> ReportResult` — оркестратор:
     генерація -> зворотна підстановка -> `_render_docx` (docxtpl, `NotImplementedError`,
     бо немає реєстру шаблонів) -> перевірка узгодженості.
+  - **Версіонування** (`core.versioning`): при імпорті реєструється
+    `PromptVersion("reporting.section_text", "v1", ...)` (структура промпту —
+    типовий розділ + приклад стилю + поля + розрахунок, конкретні джерела
+    ще не підключені до `report_builder.archive`) і `WordTemplateVersion(
+    "reporting.default_word_template", "v1", file_path=None, ...)` —
+    зареєстрована заздалегідь, із `file_path=None` до появи реального файлу.
+    `ReportTextGenerator.resolve_prompt_version()` і
+    `WordReportBuilder.build()` уже обчислюють версії заздалегідь (до того,
+    як `generate_sections`/`_render_docx` впадуть), щоб `ReportResult.
+    report_model_name`/`report_prompt_version`/`word_template_version`
+    заповнювались правильно, щойно ці методи перестануть бути заглушками.
 
 ## Залежності
 Залежить від `core`. Викликається з `agent`. `PlaceholderRestorer` читає

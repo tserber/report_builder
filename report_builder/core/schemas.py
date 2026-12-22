@@ -81,6 +81,12 @@ class DocumentClassification(BaseModel):
     document_type: DocumentType
     confidence: float = Field(ge=0.0, le=1.0)
     needs_manual_review: bool = False
+    # Провенанс (core.versioning): яка модель/промпт/версія таксономії дали
+    # цей результат. None, якщо класифікація зроблена не через стандартний
+    # DocumentClassifier (напр. вручну людиною).
+    model_name: Optional[str] = None
+    prompt_version: Optional[str] = None
+    taxonomy_version: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -129,6 +135,10 @@ class AnonymizedText(BaseModel):
     document_id: str
     text_with_placeholders: str
     residual_risk_flagged: bool = False
+    # Провенанс (core.versioning): яка версія набору правил знеособлення
+    # (regex + Presidio/NER + Qwen-контролер) застосовувалась. Критично для
+    # аудиту NDA-інцидентів — "яким саме правилом це мало бути очищено".
+    ruleset_version: Optional[str] = None
 
 
 class ValuationField(BaseModel):
@@ -154,6 +164,32 @@ class ValuationRecord(BaseModel):
     method: ValuationField = Field(default_factory=ValuationField)
     value_amount: ValuationField = Field(default_factory=ValuationField)
     price_per_sqm: ValuationField = Field(default_factory=ValuationField)
+    # Провенанс (core.versioning): яка хмарна модель і версія промпту
+    # витягли ці поля. None для записів, що не прийшли з CloudFieldExtractor
+    # (напр. ручне введення оцінювачем, нормалізовані ринкові оголошення).
+    extraction_model_name: Optional[str] = None
+    extraction_prompt_version: Optional[str] = None
+
+
+# Єдине джерело правди для переліку полів-об'єктів ValuationRecord (без
+# case_id і без двох полів провенансу вище) — щоб ніхто не ітерував
+# `model_dump()` наосліп і не плутав метадані з полями об'єкта
+# (storage.repository.CaseRepository.save_fields, eval.metrics).
+VALUATION_RECORD_FIELD_NAMES: tuple[str, ...] = (
+    "object_type",
+    "address",
+    "city",
+    "district",
+    "area_sqm",
+    "floor",
+    "condition",
+    "year_built",
+    "valuation_date",
+    "purpose",
+    "method",
+    "value_amount",
+    "price_per_sqm",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +238,11 @@ class CalculationResult(BaseModel):
     filled_workbook_path: str
     final_value: Optional[float] = None
     currency: str = "UAH"
+    # Провенанс (core.versioning.excel_template_registry): яка саме версія
+    # Excel-шаблону рахувала. План, Ризики: "Excel-шаблони змінюються" —
+    # без цього поля неможливо відтворити старий розрахунок після правки
+    # шаблону. None, доки calculation.excel_writer не підключений до реєстру.
+    template_version: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -220,6 +261,12 @@ class ReportResult(BaseModel):
     case_id: str
     docx_path: str
     generated_at: datetime = Field(default_factory=datetime.utcnow)
+    # Провенанс (core.versioning): яка хмарна модель/промпт писали текст
+    # розділів і яка версія Word-шаблону (word_template_registry) збирала
+    # .docx. None, доки reporting.word_builder не підключений до реєстрів.
+    report_model_name: Optional[str] = None
+    report_prompt_version: Optional[str] = None
+    word_template_version: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------

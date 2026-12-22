@@ -11,7 +11,10 @@ TODO) після кожної зміни коду (Правило 6, docs/ARCHIT
   пайплайна: `classification_accuracy`, `field_extraction_accuracy`,
   `fabricated_field_count` (ловить саме порушення Правила 2 — вигадані
   значення там, де еталон каже None), `count_leaked_sensitive_values`
-  (substring-перевірка знеособлення).
+  (substring-перевірка знеособлення). Використовує
+  `core.schemas.VALUATION_RECORD_FIELD_NAMES` (спільне з
+  `storage.repository.CaseRepository.save_fields`), а не власний дубльований
+  список полів.
 - `harness.py`:
   - `EvalCaseLoader.load_all(eval_dir)` — читає `*.json` з `EvalCase`
     (ragdoll.core.schemas) — **реалізовано й перевірено** на

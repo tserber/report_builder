@@ -10,9 +10,16 @@
 from __future__ import annotations
 
 from report_builder.core.schemas import CalculationRequest, CalculationResult
+from report_builder.core.versioning import excel_template_registry
 
 # NOTE: _write_named_cells буде кидати report_builder.core.exceptions.TemplateFieldMismatchError
 # щойно з'явиться реальний мапінг полів на іменовані клітинки.
+#
+# Версії Excel-шаблонів (ExcelTemplateVersion) реєструються в
+# excel_template_registry за ключем = template_id, коли з'являться реальні
+# .xlsx-файли (напр. у _load_template поруч із реєстром шляхів). Тут цей
+# модуль НІЧОГО не реєструє сам — немає жодного реального шаблону, який можна
+# було б версіонувати чесно.
 
 
 class ExcelTemplateWriter:
@@ -30,7 +37,18 @@ class ExcelTemplateWriter:
             case_id=request.case_id,
             filled_workbook_path=str(workbook_path),
             final_value=final_value,
+            template_version=self._resolve_template_version(request.template_id),
         )
+
+    def _resolve_template_version(self, template_id: str) -> str | None:
+        """Провенанс (core.versioning.excel_template_registry). None, доки
+        жоден реальний шаблон не зареєстрований під цим template_id —
+        навмисно не падає, бо відсутність версії тут не є помилкою, лише
+        відсутністю даних."""
+        try:
+            return excel_template_registry.get(template_id).version
+        except KeyError:
+            return None
 
     def _load_template(self, template_id: str) -> str:
         """Точка розширення: реєстр шаблонів (template_id -> шлях до .xlsx).

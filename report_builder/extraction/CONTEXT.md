@@ -13,6 +13,13 @@
   за провайдером) — досі `NotImplementedError`, бо залежить від остаточного
   вибору провайдера. Контракт: порожнє поле `value=None` краще за вигадане
   (Правило 2 з docs/ARCHITECTURE.md).
+  **Версіонування** (`core.versioning`): при імпорті реєструється
+  `PromptVersion("extraction.valuation_fields", "v1", ...)`.
+  `CloudFieldExtractor(model_name=None, prompt_version=None)` — `None` =
+  latest на момент виклику; результат (`ValuationRecord`) несе
+  `extraction_model_name`/`extraction_prompt_version`. Зміна тексту промпту
+  = нова версія (v2), не правка v1 на місці — інакше неможливо відтворити,
+  яким промптом були витягнуті поля старої справи.
 
 ## Залежності
 Залежить від `core` і від пакета `llama-index` (program API). Вхід —

@@ -6,25 +6,7 @@
 """
 from __future__ import annotations
 
-from report_builder.core.schemas import DocumentType, ValuationRecord
-
-# Поля ValuationRecord, які порівнюються для точності витягування
-# (усе, крім case_id, — це не поле об'єкта, а ідентифікатор справи).
-_VALUATION_FIELD_NAMES = [
-    "object_type",
-    "address",
-    "city",
-    "district",
-    "area_sqm",
-    "floor",
-    "condition",
-    "year_built",
-    "valuation_date",
-    "purpose",
-    "method",
-    "value_amount",
-    "price_per_sqm",
-]
+from report_builder.core.schemas import VALUATION_RECORD_FIELD_NAMES, DocumentType, ValuationRecord
 
 
 def classification_accuracy(
@@ -51,12 +33,12 @@ def field_extraction_accuracy(predicted: ValuationRecord, expected: ValuationRec
     `field_source_accuracy`, якщо/коли з'явиться потреба).
     """
     correct = 0
-    for field_name in _VALUATION_FIELD_NAMES:
+    for field_name in VALUATION_RECORD_FIELD_NAMES:
         predicted_value = getattr(predicted, field_name).value
         expected_value = getattr(expected, field_name).value
         if predicted_value == expected_value:
             correct += 1
-    return correct / len(_VALUATION_FIELD_NAMES)
+    return correct / len(VALUATION_RECORD_FIELD_NAMES)
 
 
 def fabricated_field_count(predicted: ValuationRecord, expected: ValuationRecord) -> int:
@@ -67,7 +49,7 @@ def fabricated_field_count(predicted: ValuationRecord, expected: ValuationRecord
     саме порушення цього правила, а не просто неточність.
     """
     fabricated = 0
-    for field_name in _VALUATION_FIELD_NAMES:
+    for field_name in VALUATION_RECORD_FIELD_NAMES:
         expected_value = getattr(expected, field_name).value
         predicted_value = getattr(predicted, field_name).value
         if expected_value is None and predicted_value is not None:

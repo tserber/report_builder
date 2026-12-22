@@ -14,6 +14,9 @@ from pydantic import BaseModel
 
 from report_builder.core.config import get_settings
 from report_builder.core.schemas import AnonymizedText, ValuationField, ValuationRecord
+from report_builder.core.versioning import PromptVersion, prompt_registry
+
+_PROMPT_NAME = "extraction.valuation_fields"
 
 # Плоска Pydantic-схема для structured output LLM — навмисно без
 # source_document_id/source_page (модель над одним суцільним текстом не може
@@ -36,14 +39,25 @@ class _ExtractedFieldsLLMOutput(BaseModel):
     price_per_sqm: Optional[float] = None
 
 
-_EXTRACTION_PROMPT = """Ти витягуєш поля об'єкта нерухомості зі знеособленого
-тексту звіту оцінки. Якщо поле не вказано в тексті явно — лиши його порожнім
-(null). НІКОЛИ не вигадуй і не добудовуй значення (напр. площу чи дату), яких
-немає в тексті буквально.
-
-Текст:
-{text}
-"""
+# Версія v1 промпту structured extraction. Зміна тексту промпту = нова
+# версія (v2, v3...), а не правка v1 на місці — інакше пропадає можливість
+# відтворити, яким саме промптом були витягнуті поля старої справи
+# (ValuationRecord.extraction_prompt_version).
+prompt_registry.register(
+    PromptVersion(
+        name=_PROMPT_NAME,
+        version="v1",
+        template=(
+            "Ти витягуєш поля об'єкта нерухомості зі знеособленого тексту "
+            "звіту оцінки. Якщо поле не вказано в тексті явно — лиши його "
+            "порожнім (null). НІКОЛИ не вигадуй і не добудовуй значення "
+            "(напр. площу чи дату), яких немає в тексті буквально.\n\n"
+            "Текст:\n{text}\n"
+        ),
+        notes="Початкова версія з плану (Етап 3, Правило 2: порожнє поле "
+        "краще за вигадане).",
+    )
+)
 
 
 class CloudFieldExtractor:
@@ -56,17 +70,21 @@ class CloudFieldExtractor:
     інтерфейсу `extract`.
     """
 
-    def __init__(self, model_name: str | None = None) -> None:
+    def __init__(self, model_name: str | None = None, prompt_version: str | None = None) -> None:
         settings = get_settings()
         self._model_name = model_name or settings.cloud_extraction_model
         self._provider = settings.cloud_provider
         self._settings = settings
         self._llm: Any = None
+        # None означає "взяти latest на момент виклику" — яка саме версія
+        # фактично спрацювала, записується в результат (провенанс).
+        self._prompt_version = prompt_version
 
     def extract(self, case_id: str, anonymized_texts: list[AnonymizedText]) -> ValuationRecord:
+        prompt = prompt_registry.get(_PROMPT_NAME, self._prompt_version)
         combined_text = "\n\n".join(t.text_with_placeholders for t in anonymized_texts)
-        raw_fields = self._call_model(combined_text)
-        return self._to_valuation_record(case_id, raw_fields)
+        raw_fields = self._call_model(combined_text, prompt.template)
+        return self._to_valuation_record(case_id, raw_fields, prompt.version)
 
     def _get_llm(self) -> Any:
         if self._llm is None:
@@ -86,7 +104,7 @@ class CloudFieldExtractor:
             f"(модель {self._model_name}) ще не реалізована."
         )
 
-    def _call_model(self, combined_text: str) -> dict[str, dict]:
+    def _call_model(self, combined_text: str, prompt_template: str) -> dict[str, dict]:
         """Структурований виклик через `LLMTextCompletionProgram` — реальне
         використання LlamaIndex (раніше в проєкті був лише в requirements.txt).
 
@@ -101,7 +119,7 @@ class CloudFieldExtractor:
         program = LLMTextCompletionProgram.from_defaults(
             output_cls=_ExtractedFieldsLLMOutput,
             llm=llm,
-            prompt_template_str=_EXTRACTION_PROMPT,
+            prompt_template_str=prompt_template,
         )
         output: _ExtractedFieldsLLMOutput = program(text=combined_text)
         return {
@@ -109,8 +127,14 @@ class CloudFieldExtractor:
             for field_name, value in output.model_dump().items()
         }
 
-    def _to_valuation_record(self, case_id: str, raw_fields: dict[str, dict]) -> ValuationRecord:
-        record = ValuationRecord(case_id=case_id)
+    def _to_valuation_record(
+        self, case_id: str, raw_fields: dict[str, dict], prompt_version: str
+    ) -> ValuationRecord:
+        record = ValuationRecord(
+            case_id=case_id,
+            extraction_model_name=self._model_name,
+            extraction_prompt_version=prompt_version,
+        )
         for field_name, field_data in raw_fields.items():
             if not hasattr(record, field_name):
                 continue

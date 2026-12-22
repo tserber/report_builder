@@ -15,6 +15,46 @@ from report_builder.core.schemas import (
     PlaceholderEntry,
     PlaceholderMap,
 )
+from report_builder.core.versioning import (
+    AnonymizationRulesetVersion,
+    PromptVersion,
+    anonymization_ruleset_registry,
+    prompt_registry,
+)
+
+_RULESET_NAME = "anonymization.layers"
+_CONTROLLER_PROMPT_NAME = "anonymization.residual_risk_controller"
+
+# Версія v1: склад шарів (regex-патерни нижче + Presidio/NER + Qwen-
+# контролер). Зміна складу шарів або regex-патернів = нова версія (v2), щоб
+# AnonymizedText.ruleset_version завжди чесно показував, ЯКИМ САМЕ набором
+# правил був очищений конкретний текст (критично для аудиту NDA-інцидентів).
+anonymization_ruleset_registry.register(
+    AnonymizationRulesetVersion(
+        name=_RULESET_NAME,
+        version="v1",
+        notes=(
+            "regex (EDRPOU/IPN/CADASTRAL_NUMBER/PHONE, широкі патерни — див. "
+            "report_builder/anonymization/CONTEXT.md) -> Presidio+NER "
+            "(NotImplementedError) -> Qwen-контролер (NotImplementedError)."
+        ),
+    )
+)
+prompt_registry.register(
+    PromptVersion(
+        name=_CONTROLLER_PROMPT_NAME,
+        version="v1",
+        template=(
+            "Перевір текст нижче: чи лишилось у ньому щось, що прямо чи "
+            "непрямо видає конкретну людину чи об'єкт нерухомості (ім'я, "
+            "адреса, номер документа, телефон), окрім плейсхолдерів виду "
+            "ОСОБА_N/АДРЕСА_N. Відповідай лише true або false.\n\nТекст:\n{text}"
+        ),
+        notes="Інтенційний текст контролера — QwenControllerAnonymizer.check "
+        "ще не викликає модель (NotImplementedError), але версія промпту "
+        "зафіксована заздалегідь.",
+    )
+)
 
 # Регулярки для чітких форматів українських ідентифікаторів.
 _PATTERNS: dict[str, re.Pattern[str]] = {
@@ -111,6 +151,7 @@ class Anonymizer:
             document_id=request.document_id,
             text_with_placeholders=text,
             residual_risk_flagged=False,
+            ruleset_version=anonymization_ruleset_registry.latest_version(_RULESET_NAME),
         )
 
     def build_placeholder_map(self, case_id: str, allocator: PlaceholderAllocator) -> PlaceholderMap:

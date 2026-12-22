@@ -11,13 +11,21 @@
   `docs/ARCHITECTURE.md`): Python пише лише в **іменовані клітинки**, ніколи
   в адреси типу `B12`, формули рахує сам Excel. `_load_template`,
   `_write_named_cells`, `_verify_with_libreoffice` — усі `NotImplementedError`.
+  **Версіонування** (`core.versioning.excel_template_registry`):
+  `_resolve_template_version(template_id)` шукає зареєстровану
+  `ExcelTemplateVersion` за `template_id` і повертає `None` (не падає), якщо
+  її ще немає — зараз завжди `None`, бо жодного шаблону не зареєстровано.
+  Коли з'явиться реальний реєстр шляхів (п.нижче), реєструвати версію шаблону
+  поруч із його шляхом, одним і тим самим `template_id`-ключем.
 
 ## Залежності
-Залежить від `core`. Викликається з `agent`.
+Залежить від `core` (у т.ч. `core.versioning`). Викликається з `agent`.
 
 ## Нереалізовано / TODO
 - Немає жодного реального Excel-шаблону і реєстру `template_id -> шлях` —
-  **блокер для всього модуля**, чекає на дані від автора проєкту.
+  **блокер для всього модуля**, чекає на дані від автора проєкту. Поки
+  реєстру немає — немає й зареєстрованих `ExcelTemplateVersion`, тож
+  `CalculationResult.template_version` завжди `None`.
 - `_write_named_cells` — мапінг `ValuationRecord` на іменовані клітинки;
   має кидати `TemplateFieldMismatchError` (з `core.exceptions`), якщо
   очікуваної іменованої клітинки в шаблоні немає.

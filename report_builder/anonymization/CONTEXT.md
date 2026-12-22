@@ -18,6 +18,13 @@
     `build_placeholder_map` формує `PlaceholderMap`, яка далі зберігається
     через `storage.PlaceholderRepository` і НІКОЛИ не передається в
     `extraction`.
+  - **Версіонування** (`core.versioning`): при імпорті реєструється
+    `AnonymizationRulesetVersion("anonymization.layers", "v1", ...)` (опис
+    складу трьох шарів) і `PromptVersion("anonymization.
+    residual_risk_controller", "v1", ...)` для майбутнього промпту
+    Qwen-контролера. Результат `anonymize()` несе `ruleset_version` —
+    критично для аудиту: якщо колись станеться витік чутливих даних, треба
+    точно знати, яким набором правил текст "мав" бути очищений.
 
 ## Залежності
 Залежить від `core`. Споживає `ParsedBlock` (з `parsing`, через

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from report_builder.core.config import get_settings
 from report_builder.core.schemas import (
+    VALUATION_RECORD_FIELD_NAMES,
     CaseGroup,
     DocumentClassification,
     IngestedDocument,
@@ -110,14 +111,25 @@ class CaseRepository:
             session.merge(case)
 
     def save_fields(self, record: ValuationRecord) -> None:
+        """Пише лише фактичні поля об'єкта (`VALUATION_RECORD_FIELD_NAMES`),
+        НЕ весь `model_dump()` запису — бо `ValuationRecord` з версії з
+        провенансом (`extraction_model_name`/`extraction_prompt_version`,
+        core/versioning.py) має й нефальовані (плоскі) поля верхнього рівня,
+        які зламали б розбір `field["value"]` нижче, якби ми ітерували все.
+
+        TODO: самі `extraction_model_name`/`extraction_prompt_version` поки
+        що ніде не персистуються (немає для них колонки/таблиці) — див.
+        report_builder/storage/CONTEXT.md.
+        """
         with session_scope() as session:
-            for field_name, field in record.model_dump(exclude={"case_id"}).items():
+            for field_name in VALUATION_RECORD_FIELD_NAMES:
+                field = getattr(record, field_name)
                 row = models.ValuationFieldRecord(
                     case_id=record.case_id,
                     field_name=field_name,
-                    value=None if field["value"] is None else str(field["value"]),
-                    source_document_id=field["source_document_id"],
-                    source_page=field["source_page"],
+                    value=None if field.value is None else str(field.value),
+                    source_document_id=field.source_document_id,
+                    source_page=field.source_page,
                 )
                 session.add(row)
 
